@@ -1,0 +1,6 @@
+[
+  { "id": "youtube-shorts", "width": 1080, "height": 1920, "left": 80, "top": 220, "right": 220, "bottom": 300 },
+  { "id": "instagram-reels", "width": 1080, "height": 1920, "left": 70, "top": 220, "right": 180, "bottom": 280 },
+  { "id": "tiktok", "width": 1080, "height": 1920, "left": 70, "top": 180, "right": 230, "bottom": 320 },
+  { "id": "story", "width": 1080, "height": 1920, "left": 60, "top": 250, "right": 60, "bottom": 250 }
+]

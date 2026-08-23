@@ -1,0 +1,10 @@
+[
+  { "platform": "YouTube", "id": "youtube-thumbnail", "label": "YouTube Thumbnail", "width": 1280, "height": 720 },
+  { "platform": "YouTube", "id": "youtube-shorts", "label": "YouTube Shorts", "width": 1080, "height": 1920 },
+  { "platform": "Instagram", "id": "instagram-square", "label": "Instagram Square", "width": 1080, "height": 1080 },
+  { "platform": "Instagram", "id": "instagram-portrait", "label": "Instagram Portrait", "width": 1080, "height": 1350 },
+  { "platform": "Instagram", "id": "instagram-story", "label": "Story / Reel", "width": 1080, "height": 1920 },
+  { "platform": "Facebook", "id": "facebook-post", "label": "Facebook Post", "width": 1200, "height": 630 },
+  { "platform": "LinkedIn", "id": "linkedin-post", "label": "LinkedIn Post", "width": 1200, "height": 627 },
+  { "platform": "TikTok", "id": "tiktok-video", "label": "TikTok Vertical", "width": 1080, "height": 1920 }
+]

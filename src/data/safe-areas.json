@@ -1,0 +1,6 @@
+[
+  { "id": "youtube-shorts", "label": "YouTube Shorts", "width": 1080, "height": 1920, "safe": { "left": 80, "top": 220, "right": 220, "bottom": 300 } },
+  { "id": "instagram-reels", "label": "Instagram Reels", "width": 1080, "height": 1920, "safe": { "left": 70, "top": 220, "right": 180, "bottom": 280 } },
+  { "id": "tiktok", "label": "TikTok", "width": 1080, "height": 1920, "safe": { "left": 70, "top": 180, "right": 230, "bottom": 320 } },
+  { "id": "story", "label": "Story", "width": 1080, "height": 1920, "safe": { "left": 60, "top": 250, "right": 60, "bottom": 250 } }
+]

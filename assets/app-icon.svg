@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" shape-rendering="crispEdges">
+  <title>Pixel Media Toolbox app icon</title>
+  <rect x="64" y="64" width="896" height="896" rx="112" fill="#0d1219"/>
+  <rect x="96" y="96" width="832" height="832" rx="80" fill="none" stroke="#303b4b" stroke-width="32"/>
+  <rect x="224" y="192" width="160" height="160" fill="#5ff6b3"/>
+  <rect x="416" y="192" width="160" height="160" fill="#eaf0f6"/>
+  <rect x="608" y="192" width="160" height="160" fill="#5ff6b3"/>
+  <rect x="224" y="384" width="160" height="160" fill="#eaf0f6"/>
+  <rect x="416" y="384" width="160" height="160" fill="#5ff6b3"/>
+  <rect x="608" y="384" width="160" height="160" fill="#eaf0f6"/>
+  <rect x="224" y="576" width="160" height="160" fill="#5ff6b3"/>
+  <rect x="416" y="576" width="160" height="160" fill="#eaf0f6"/>
+  <rect x="608" y="576" width="160" height="160" fill="#5ff6b3"/>
+  <rect x="384" y="768" width="256" height="64" fill="#5ff6b3"/>
+</svg>

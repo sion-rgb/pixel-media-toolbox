@@ -1,0 +1,45 @@
+# Dependencies and builds
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+.tool-downloads/
+
+# Build-time tools are fetched by scripts/fetch-tools.ps1. They are bundled in
+# release installers but exceed normal GitHub source-file limits.
+src-tauri/resources/tools/
+
+# Generated media and release artifacts
+artifacts/
+tests/fixtures/Pixel Media Output/
+Pixel Media Output/
+*.log
+logs/
+*.tmp
+*.bak
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Editors and operating systems
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.suo
+*.user
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Package-manager diagnostics
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*

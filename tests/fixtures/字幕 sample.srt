@@ -1,0 +1,8 @@
+1
+00:00:00,250 --> 00:00:01,200
+歡迎使用 Pixel Media Toolbox。
+
+2
+00:00:01,300 --> 00:00:02,000
+Local, private, practical.
+
