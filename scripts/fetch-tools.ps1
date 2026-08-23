@@ -32,4 +32,62 @@ if ($Force -or !(Test-Path -LiteralPath (Join-Path $ExifDestination "exiftool.ex
   Copy-Item -LiteralPath (Join-Path $Extract "package\bin\exiftool.exe") -Destination $ExifDestination -Force
   Copy-Item -LiteralPath (Join-Path $Extract "package\bin\exiftool_files") -Destination $ExifDestination -Recurse -Force
 }
+function Get-VerifiedFile([string]$Uri, [string]$Destination, [string]$Sha256) {
+  $NeedsDownload = $Force -or -not (Test-Path -LiteralPath $Destination -PathType Leaf)
+  if (-not $NeedsDownload) {
+    $ExistingHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Destination).Hash.ToLowerInvariant()
+    $NeedsDownload = $ExistingHash -ne $Sha256
+  }
+  if ($NeedsDownload) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Destination) | Out-Null
+    Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Destination
+  }
+  $Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Destination).Hash.ToLowerInvariant()
+  if ($Actual -ne $Sha256) { throw "SHA-256 mismatch for $Destination (expected $Sha256, received $Actual)" }
+}
+
+$V11DownloadRoot = Join-Path $DownloadRoot "v1.1"
+$V11ExtractRoot = Join-Path $V11DownloadRoot "extracted"
+New-Item -ItemType Directory -Force -Path $V11ExtractRoot | Out-Null
+
+$YtDlpArchive = Join-Path $V11DownloadRoot "yt-dlp\yt-dlp.exe"
+Get-VerifiedFile "https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp.exe" $YtDlpArchive "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a"
+$DownloaderDestination = Join-Path $ToolRoot "downloader"
+New-Item -ItemType Directory -Force -Path $DownloaderDestination | Out-Null
+Copy-Item -LiteralPath $YtDlpArchive -Destination (Join-Path $DownloaderDestination "yt-dlp.exe") -Force
+
+$DenoArchive = Join-Path $V11DownloadRoot "deno\deno-x86_64-pc-windows-msvc.zip"
+Get-VerifiedFile "https://github.com/denoland/deno/releases/download/v2.9.5/deno-x86_64-pc-windows-msvc.zip" $DenoArchive "171efab55ac6b9881fd53ee4c20f8bf3bb1340ffc618483746909014db12216a"
+$DenoExtract = Join-Path $V11ExtractRoot "deno"
+New-Item -ItemType Directory -Force -Path $DenoExtract | Out-Null
+Expand-Archive -LiteralPath $DenoArchive -DestinationPath $DenoExtract -Force
+Copy-Item -LiteralPath (Join-Path $DenoExtract "deno.exe") -Destination (Join-Path $DownloaderDestination "deno.exe") -Force
+
+$QpdfArchive = Join-Path $V11DownloadRoot "qpdf\qpdf-12.4.0-msvc64.zip"
+Get-VerifiedFile "https://github.com/qpdf/qpdf/releases/download/v12.4.0/qpdf-12.4.0-msvc64.zip" $QpdfArchive "5bcb25353f7e6df92b5625dbcfe52a5c34a2a5fba2d1a8b98b8a6a0972c3ff72"
+$QpdfExtract = Join-Path $V11ExtractRoot "qpdf"
+New-Item -ItemType Directory -Force -Path $QpdfExtract | Out-Null
+Expand-Archive -LiteralPath $QpdfArchive -DestinationPath $QpdfExtract -Force
+$QpdfBin = Join-Path $QpdfExtract "qpdf-12.4.0-msvc64\bin"
+$QpdfDestination = Join-Path $ToolRoot "pdf\qpdf"
+New-Item -ItemType Directory -Force -Path $QpdfDestination | Out-Null
+Copy-Item -Path (Join-Path $QpdfBin "*") -Destination $QpdfDestination -Force
+
+$PdfiumArchive = Join-Path $V11DownloadRoot "pdfium\pdfium-win-x64.tgz"
+Get-VerifiedFile "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7881/pdfium-win-x64.tgz" $PdfiumArchive "73cc0de638ac2095e7445bf56a38200a5b7c7ca0e9f4ba144598f2457377ac08"
+$PdfiumExtract = Join-Path $V11ExtractRoot "pdfium"
+New-Item -ItemType Directory -Force -Path $PdfiumExtract | Out-Null
+tar -xzf $PdfiumArchive -C $PdfiumExtract
+if ($LASTEXITCODE -ne 0) { throw "Unable to extract the verified PDFium archive" }
+$PdfiumDestination = Join-Path $ToolRoot "pdf\pdfium"
+New-Item -ItemType Directory -Force -Path $PdfiumDestination | Out-Null
+Copy-Item -LiteralPath (Join-Path $PdfiumExtract "bin\pdfium.dll") -Destination (Join-Path $PdfiumDestination "pdfium.dll") -Force
+
+$VersionChecks = [ordered]@{
+  "yt-dlp" = (& (Join-Path $DownloaderDestination "yt-dlp.exe") --version | Select-Object -First 1)
+  "Deno" = (& (Join-Path $DownloaderDestination "deno.exe") --version | Select-Object -First 1)
+  "qpdf" = (& (Join-Path $QpdfDestination "qpdf.exe") --version | Select-Object -First 1)
+  "PDFium" = if (Test-Path -LiteralPath (Join-Path $PdfiumDestination "pdfium.dll")) { "chromium/7881" } else { "missing" }
+}
 Write-Output "Bundled tools are ready in $ToolRoot"
+$VersionChecks.GetEnumerator() | Format-Table -AutoSize

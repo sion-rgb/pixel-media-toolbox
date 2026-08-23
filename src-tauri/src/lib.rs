@@ -1,6 +1,8 @@
 mod design;
+mod download;
 mod media;
 mod paths;
+mod pdf_tools;
 mod storage;
 mod subtitles;
 mod types;
@@ -28,6 +30,12 @@ pub fn run() {
             media::process_media_job,
             media::cancel_job,
             paths::suggest_output,
+            paths::suggest_named_output,
+            download::analyze_download,
+            download::check_downloader_update,
+            download::update_downloader,
+            pdf_tools::inspect_pdf,
+            pdf_tools::render_pdf_preview,
             design::extract_palette,
             design::export_palette,
             design::export_safe_area,

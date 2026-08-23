@@ -1,23 +1,28 @@
 import type { NavId, ToolDefinition } from "../types";
 
 export const navItems: { id: NavId; label: string; icon: string }[] = [
-  { id: "home", label: "HOME", icon: "⌂" }, { id: "video", label: "VIDEO", icon: "▶" },
+  { id: "home", label: "HOME", icon: "⌂" }, { id: "download", label: "DOWNLOAD", icon: "↓" },
+  { id: "video", label: "VIDEO", icon: "▶" },
   { id: "image", label: "IMAGE", icon: "▧" }, { id: "audio", label: "AUDIO", icon: "♫" },
+  { id: "pdf", label: "PDF", icon: "PDF" },
   { id: "subtitle", label: "SUBTITLE", icon: "▤" }, { id: "design", label: "DESIGN", icon: "✦" },
   { id: "web", label: "WEB", icon: "◎" }, { id: "recent", label: "RECENT", icon: "↺" },
   { id: "settings", label: "SETTINGS", icon: "⚙" }, { id: "about", label: "ABOUT", icon: "i" },
 ];
 
 export const categoryCopy: Record<string, { title: string; subtitle: string; icon: string }> = {
+  download: { title: "WEB MEDIA DOWNLOAD", subtitle: "Analyze public media links, choose exactly what to save, and follow real transfer progress.", icon: "↓" },
   video: { title: "VIDEO TOOLS", subtitle: "Convert, compress and reshape video without codec homework.", icon: "▶" },
   image: { title: "IMAGE TOOLS", subtitle: "Batch-ready image essentials for everyday production.", icon: "▧" },
   audio: { title: "AUDIO TOOLS", subtitle: "Clean conversion, normalization and quick edits.", icon: "♫" },
+  pdf: { title: "PDF TOOLBOX", subtitle: "Merge, compress, split, reorder and convert documents locally.", icon: "PDF" },
   subtitle: { title: "SUBTITLE TOOLS", subtitle: "Real cue parsing, timing fixes and language conversion.", icon: "▤" },
   design: { title: "DESIGN TOOLS", subtitle: "Practical social, color and SVG helpers.", icon: "✦" },
   web: { title: "WEB TOOLS", subtitle: "Safe, rate-limited audits for site essentials.", icon: "◎" },
 };
 
 export const tools: ToolDefinition[] = [
+  { id: "download.media", category: "download", title: "WEB MEDIA DOWNLOAD", description: "Analyze and save public media you have permission to download.", icon: "↓", accepts: [] },
   { id: "video.convert", category: "video", title: "CONVERT", description: "Change video format with sensible defaults.", icon: "⇄", accepts: ["video"], batch: true },
   { id: "video.compress", category: "video", title: "COMPRESS", description: "Make files smaller and see exactly what you saved.", icon: "▥", accepts: ["video"], batch: true },
   { id: "video.resize", category: "video", title: "RESIZE", description: "4K to social ratios, always preserving proportions.", icon: "↗", accepts: ["video"], batch: true },
@@ -34,6 +39,12 @@ export const tools: ToolDefinition[] = [
   { id: "audio.normalize", category: "audio", title: "NORMALIZE", description: "Even out loudness with EBU loudnorm.", icon: "≋", accepts: ["audio"], batch: true },
   { id: "audio.trim", category: "audio", title: "TRIM", description: "Set start and end points, preview, export.", icon: "✂", accepts: ["audio"] },
   { id: "audio.extract", category: "audio", title: "EXTRACT", description: "Choose a track or use the primary stream.", icon: "♫", accepts: ["video", "audio"], batch: true },
+  { id: "pdf.merge", category: "pdf", title: "MERGE PDF", description: "Reorder and combine two or more PDF files.", icon: "⊕", accepts: ["pdf"], multiRequired: true },
+  { id: "pdf.compress", category: "pdf", title: "COMPRESS PDF", description: "Real qpdf stream and image optimization with three presets.", icon: "▥", accepts: ["pdf"] },
+  { id: "pdf.split", category: "pdf", title: "SPLIT PDF", description: "Split every page, explicit ranges, or fixed page groups.", icon: "✂", accepts: ["pdf"] },
+  { id: "pdf.reorder", category: "pdf", title: "REORDER PAGES", description: "Preview, drag, rotate and remove pages before export.", icon: "↕", accepts: ["pdf"] },
+  { id: "pdf.images_to_pdf", category: "pdf", title: "IMAGES → PDF", description: "Build an ordered PDF using A4 or original image pages.", icon: "▧", accepts: ["image"], multiRequired: true },
+  { id: "pdf.to_images", category: "pdf", title: "PDF → IMAGES", description: "Render pages as PNG, JPG or WebP at real DPI presets.", icon: "▦", accepts: ["pdf"] },
   { id: "subtitle.convert", category: "subtitle", title: "CONVERT", description: "Parse and convert SRT, VTT and ASS cues.", icon: "⇄", accepts: ["subtitle"], batch: true },
   { id: "subtitle.shift", category: "subtitle", title: "SHIFT TIME", description: "Move cues forward or back without negative time.", icon: "↔", accepts: ["subtitle"], batch: true },
   { id: "subtitle.merge", category: "subtitle", title: "MERGE", description: "Combine and order cues from multiple files.", icon: "⊕", accepts: ["subtitle"], multiRequired: true },
@@ -59,6 +70,7 @@ export function categoryForPath(path: string): NavId | undefined {
   if (["mp4", "mov", "mkv", "avi", "webm", "m4v"].includes(ext)) return "video";
   if (["jpg", "jpeg", "png", "webp", "avif", "tiff", "tif", "bmp", "gif"].includes(ext)) return "image";
   if (["mp3", "wav", "aac", "flac", "ogg", "m4a"].includes(ext)) return "audio";
+  if (ext === "pdf") return "pdf";
   if (["srt", "vtt", "ass", "ssa"].includes(ext)) return "subtitle";
   if (ext === "svg") return "design";
 }

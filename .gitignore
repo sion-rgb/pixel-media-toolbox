@@ -11,6 +11,7 @@ src-tauri/resources/tools/
 
 # Generated media and release artifacts
 artifacts/
+tmp/
 tests/fixtures/Pixel Media Output/
 Pixel Media Output/
 *.log

@@ -1,5 +1,5 @@
 use crate::types::{AppSettings, HistoryItem};
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -23,16 +23,21 @@ impl StorageState {
                status TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
                original_bytes INTEGER NOT NULL DEFAULT 0, result_bytes INTEGER NOT NULL DEFAULT 0,
                settings_json TEXT NOT NULL DEFAULT '{}'
-             );"
-        ).map_err(|e| e.to_string())?;
+             );",
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Self(Mutex::new(conn)))
     }
 }
 
 #[tauri::command]
 pub fn load_settings(state: tauri::State<'_, StorageState>) -> Result<AppSettings, String> {
-    let conn = state.0.lock().map_err(|_| "Settings database lock failed")?;
-    let result: Result<String, _> = conn.query_row("SELECT value FROM settings WHERE id=1", [], |r| r.get(0));
+    let conn = state
+        .0
+        .lock()
+        .map_err(|_| "Settings database lock failed")?;
+    let result: Result<String, _> =
+        conn.query_row("SELECT value FROM settings WHERE id=1", [], |r| r.get(0));
     match result {
         Ok(json) => serde_json::from_str(&json).map_err(|e| e.to_string()),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(AppSettings::default()),
@@ -41,9 +46,15 @@ pub fn load_settings(state: tauri::State<'_, StorageState>) -> Result<AppSetting
 }
 
 #[tauri::command]
-pub fn save_settings(settings: AppSettings, state: tauri::State<'_, StorageState>) -> Result<(), String> {
+pub fn save_settings(
+    settings: AppSettings,
+    state: tauri::State<'_, StorageState>,
+) -> Result<(), String> {
     let json = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
-    let conn = state.0.lock().map_err(|_| "Settings database lock failed")?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|_| "Settings database lock failed")?;
     conn.execute(
         "INSERT INTO settings(id,value) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
         params![json],
@@ -52,7 +63,10 @@ pub fn save_settings(settings: AppSettings, state: tauri::State<'_, StorageState
 }
 
 #[tauri::command]
-pub fn add_history(item: HistoryItem, state: tauri::State<'_, StorageState>) -> Result<i64, String> {
+pub fn add_history(
+    item: HistoryItem,
+    state: tauri::State<'_, StorageState>,
+) -> Result<i64, String> {
     let conn = state.0.lock().map_err(|_| "History database lock failed")?;
     conn.execute(
         "INSERT INTO history(input_path,action,output_path,status,duration_ms,original_bytes,result_bytes,settings_json)
@@ -70,18 +84,31 @@ pub fn get_history(state: tauri::State<'_, StorageState>) -> Result<Vec<HistoryI
         "SELECT id,input_path,action,output_path,created_at,status,duration_ms,original_bytes,result_bytes,settings_json
          FROM history ORDER BY id DESC LIMIT 250"
     ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |row| Ok(HistoryItem {
-        id: row.get(0)?, input_path: row.get(1)?, action: row.get(2)?, output_path: row.get(3)?,
-        created_at: row.get(4)?, status: row.get(5)?, duration_ms: row.get(6)?,
-        original_bytes: row.get(7)?, result_bytes: row.get(8)?, settings_json: row.get(9)?,
-    })).map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                input_path: row.get(1)?,
+                action: row.get(2)?,
+                output_path: row.get(3)?,
+                created_at: row.get(4)?,
+                status: row.get(5)?,
+                duration_ms: row.get(6)?,
+                original_bytes: row.get(7)?,
+                result_bytes: row.get(8)?,
+                settings_json: row.get(9)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn clear_history(state: tauri::State<'_, StorageState>) -> Result<(), String> {
     let conn = state.0.lock().map_err(|_| "History database lock failed")?;
-    conn.execute("DELETE FROM history", []).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM history", [])
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 

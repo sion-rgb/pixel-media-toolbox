@@ -18,4 +18,13 @@ The following assets were generated specifically for Pixel Media Toolbox with th
 - License: SIL Open Font License 1.1
 - License file: `public/fonts/OFL.txt`
 
+## Original PIXIE assistant artwork
+
+- Character: PIXIE, an adult pixel-media workshop assistant with navy bob hair, mint clip, teal eyes and charcoal/mint workwear.
+- States: Idle, Hello, Thinking, Processing, Success, Error, Drag File, Download, PDF and Sleep.
+- Method: generated specifically for this project with OpenAI ImageGen from an original written character brief, then deterministically separated into transparent state sprites by `scripts/prepare-pixie.py`.
+- Source: `public/assistant/pixie-sprite-sheet.png`; production sprites: `public/assistant/pixie-*.png`.
+- License: MIT as original project artwork under the project copyright.
+- The assistant uses fixed local messages and is not a chatbot or generative feature at runtime.
+
 No commercial game artwork, sound effects, music, characters or interface assets are included.

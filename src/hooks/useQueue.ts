@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { addHistory, cancelJob, runJob, suggestOutput } from "../services/bridge";
+import { addHistory, cancelJob, runJob, suggestNamedOutput, suggestOutput } from "../services/bridge";
 import type { AppSettings, QueueJob } from "../types";
 import { extensionOf } from "../utils/format";
 
-export interface EnqueueSpec { action: string; title: string; inputs: string[]; options: Record<string, unknown>; suffix: string; extension?: string; group?: boolean; }
+export interface EnqueueSpec { action: string; title: string; inputs: string[]; options: Record<string, unknown>; suffix: string; extension?: string; group?: boolean; outputTitle?: string; }
 
 export function updateJob(jobs: QueueJob[], id: string, patch: Partial<QueueJob>): QueueJob[] { return jobs.map((job) => job.id === id ? { ...job, ...patch } : job); }
 
@@ -14,8 +14,8 @@ export function useQueue(settings: AppSettings, onComplete: (success: boolean) =
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     let cleanup: (() => void) | undefined;
-    listen<{ jobId: string; percent: number; etaSeconds?: number }>("job-progress", ({ payload }) => {
-      setJobs((current) => updateJob(current, payload.jobId, { progress: payload.percent, etaSeconds: payload.etaSeconds }));
+    listen<{ jobId: string; percent: number; etaSeconds?: number; phase?: string; downloadedBytes?: number; totalBytes?: number; speedBytes?: number; indeterminate?: boolean }>("job-progress", ({ payload }) => {
+      setJobs((current) => updateJob(current, payload.jobId, { progress: payload.percent, etaSeconds: payload.etaSeconds, phase: payload.phase, downloadedBytes: payload.downloadedBytes, totalBytes: payload.totalBytes, speedBytes: payload.speedBytes, indeterminate: payload.indeterminate }));
     }).then((unlisten) => { cleanup = unlisten; }).catch(() => undefined);
     return () => cleanup?.();
   }, []);
@@ -24,8 +24,8 @@ export function useQueue(settings: AppSettings, onComplete: (success: boolean) =
     const batches = spec.group ? [spec.inputs] : spec.inputs.map((input) => [input]); const additions: QueueJob[] = [];
     for (const inputs of batches) {
       const input = inputs[0]; const extension = spec.extension || extensionOf(input) || "bin";
-      const output = await suggestOutput(input, spec.suffix, extension, settings.outputFolder);
-      additions.push({ id: crypto.randomUUID(), action: spec.action, title: spec.title, inputs, output, options: { ...spec.options, ffmpegPath: settings.ffmpegPath, ffprobePath: settings.ffprobePath, exiftoolPath: settings.exiftoolPath, hardwareEncoder: settings.hardwareAcceleration }, status: "waiting", progress: 0 });
+      const output = spec.outputTitle ? await suggestNamedOutput(spec.outputTitle, spec.suffix, extension, settings.outputFolder) : await suggestOutput(input, spec.suffix, extension, settings.outputFolder);
+      additions.push({ id: crypto.randomUUID(), action: spec.action, title: spec.title, inputs, output, options: { ...spec.options, ffmpegPath: settings.ffmpegPath, ffprobePath: settings.ffprobePath, exiftoolPath: settings.exiftoolPath, ytDlpPath: settings.ytDlpPath, qpdfPath: settings.qpdfPath, pdfiumPath: settings.pdfiumPath, hardwareEncoder: settings.hardwareAcceleration }, status: "waiting", progress: 0 });
     }
     setJobs((current) => [...current, ...additions]);
   }, [settings]);
@@ -40,7 +40,8 @@ export function useQueue(settings: AppSettings, onComplete: (success: boolean) =
       onComplete(true);
     } catch (error) {
       const message = String(error); const cancelled = message.toLowerCase().includes("cancelled");
-      setJobs((current) => updateJob(current, next.id, { status: cancelled ? "cancelled" : "error", error: message })); onComplete(false);
+      setJobs((current) => updateJob(current, next.id, { status: cancelled ? "cancelled" : "error", error: cancelled ? undefined : message }));
+      if (!cancelled) onComplete(false);
     } finally { running.current = false; window.setTimeout(() => void executeNext(), 50); }
   }, [onComplete]);
 

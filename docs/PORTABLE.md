@@ -1,6 +1,6 @@
-# Pixel Media Toolbox Portable 1.0.0
+# Pixel Media Toolbox Portable 1.1.0
 
-Run `Pixel Media Toolbox.exe` directly. Keep the `resources` folder beside the executable; it contains the offline FFmpeg, FFprobe and ExifTool runtimes.
+Run `Pixel Media Toolbox.exe` directly. Keep the `resources` folder beside the executable; it contains FFmpeg, FFprobe, ExifTool, yt-dlp, Deno, qpdf and PDFium. Local media/PDF work remains offline; Download and website audits use the network only on request.
 
 The portable build still stores normal per-user settings and job history in the Windows application-data directory. It never overwrites source media by default.
 

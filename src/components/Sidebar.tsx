@@ -8,11 +8,11 @@ export function Sidebar({ active, onNavigate }: { active: NavId; onNavigate: (id
       <span><strong>PIXEL</strong><small>MEDIA TOOLBOX</small></span>
     </button>
     <nav aria-label="Main navigation">
-      {navItems.map((item, index) => <button key={item.id} className={active === item.id ? "active" : ""} onClick={() => onNavigate(item.id)} data-section={index === 7 ? "secondary" : undefined}>
+      {navItems.map((item) => <button key={item.id} className={active === item.id ? "active" : ""} onClick={() => onNavigate(item.id)} data-section={item.id === "recent" ? "secondary" : undefined}>
         <span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>
       </button>)}
     </nav>
     <div className="privacy-chip"><span className="status-dot" /> LOCAL + PRIVATE</div>
-    <div className="version">v1.0.0</div>
+    <div className="version">v1.1.0</div>
   </aside>;
 }

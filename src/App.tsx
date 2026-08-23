@@ -4,11 +4,14 @@ import "./App.css";
 import { Sidebar } from "./components/Sidebar";
 import { QueueDrawer } from "./components/QueueDrawer";
 import { ToolWorkspace } from "./components/ToolWorkspace";
+import { PdfWorkspace } from "./components/PdfWorkspace";
+import { Assistant } from "./components/Assistant";
 import { HomePage } from "./pages/HomePage";
 import { CategoryPage } from "./pages/CategoryPage";
 import { RecentPage } from "./pages/RecentPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { AboutPage } from "./pages/AboutPage";
+import { DownloadPage } from "./pages/DownloadPage";
 import { categoryForPath, toolById } from "./data/tools";
 import { detectTools, getHistory, loadSettings, saveSettings } from "./services/bridge";
 import { defaultSettings, type AppSettings, type NavId, type ToolDefinition, type ToolStatus } from "./types";
@@ -60,20 +63,23 @@ function App() {
 
   const navigate = (id: NavId) => { play("click"); setActive(id); setSelectedTool(undefined); if (id === "home") setFiles([]); };
   const chooseTool = (tool: ToolDefinition) => { play("click"); setSelectedTool(tool); };
+  const chooseQuickTool = (id: string) => { const tool = toolById(id); if (!tool) return; if (tool.category === "download") { navigate("download"); return; } setActive(tool.category); chooseTool(tool); };
   const enqueue = async (spec: Parameters<typeof queue.enqueue>[0]) => { play("start"); await queue.enqueue(spec); setQueueOpen(true); };
-  const categoryActive = ["video", "image", "audio", "subtitle", "design", "web"].includes(active);
+  const categoryActive = ["video", "image", "audio", "pdf", "subtitle", "design", "web"].includes(active);
 
   return <div className="app-shell">
     <Sidebar active={active} onNavigate={navigate} />
     <main className="content-shell">
-      {selectedTool ? <ToolWorkspace tool={selectedTool} files={files} onFiles={setFiles} settings={settings} enqueue={enqueue} onBack={() => setSelectedTool(undefined)} />
-        : active === "home" ? <HomePage files={files} onFiles={(paths) => { setFiles(paths); const category = categoryForPath(paths[0]); if (category) setActive(category); }} onNavigate={navigate} recentCount={recentCount} />
+      {selectedTool ? selectedTool.category === "pdf" ? <PdfWorkspace tool={selectedTool} files={files} onFiles={setFiles} settings={settings} enqueue={enqueue} onBack={() => setSelectedTool(undefined)} /> : <ToolWorkspace tool={selectedTool} files={files} onFiles={setFiles} settings={settings} enqueue={enqueue} onBack={() => setSelectedTool(undefined)} />
+        : active === "home" ? <HomePage files={files} onFiles={(paths) => { setFiles(paths); const category = categoryForPath(paths[0]); if (category) setActive(category); }} onNavigate={navigate} onQuickTool={chooseQuickTool} recentCount={recentCount} />
+        : active === "download" ? <DownloadPage settings={settings} onSettings={setSettings} enqueue={enqueue} />
         : categoryActive ? <CategoryPage category={active} onTool={chooseTool} />
         : active === "recent" ? <RecentPage refreshKey={historyRefresh} onCount={setRecentCount} onRunAgain={(item) => { const tool = toolById(item.action); if (tool) { setActive(tool.category); setSelectedTool(tool); setFiles(item.inputPath.split(" | ")); } }} />
         : active === "settings" ? <SettingsPage settings={settings} onChange={setSettings} toolStatus={toolStatus} />
         : <AboutPage status={toolStatus} />}
     </main>
     <QueueDrawer jobs={queue.jobs} open={queueOpen} onToggle={() => setQueueOpen((value) => !value)} onCancel={queue.cancel} onRetry={queue.retry} onClear={queue.clearCompleted} />
+    <Assistant active={active} files={files} jobs={queue.jobs} settings={settings} onSettings={setSettings} />
   </div>;
 }
 

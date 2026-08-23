@@ -1,4 +1,4 @@
-export type NavId = "home" | "video" | "image" | "audio" | "subtitle" | "design" | "web" | "recent" | "settings" | "about";
+export type NavId = "home" | "download" | "video" | "image" | "audio" | "pdf" | "subtitle" | "design" | "web" | "recent" | "settings" | "about";
 
 export interface ToolDefinition {
   id: string;
@@ -26,12 +26,20 @@ export interface AppSettings {
   ffmpegPath: string;
   ffprobePath: string;
   exiftoolPath: string;
+  ytDlpPath: string;
+  qpdfPath: string;
+  pdfiumPath: string;
+  assistantEnabled: boolean;
+  assistantAnimations: boolean;
+  downloadNoticeDismissed: boolean;
 }
 
 export const defaultSettings: AppSettings = {
   outputFolder: "", language: "English", theme: "pixel-dark", uiSounds: true, bgm: false,
   bgmTrack: "pixel-office", volume: 0.25, hardwareAcceleration: "auto", advancedMode: false,
   reducedMotion: false, uiScale: 1, ffmpegPath: "", ffprobePath: "", exiftoolPath: "",
+  ytDlpPath: "", qpdfPath: "", pdfiumPath: "", assistantEnabled: true, assistantAnimations: true,
+  downloadNoticeDismissed: false,
 };
 
 export interface JobResult {
@@ -42,6 +50,7 @@ export type JobStatus = "waiting" | "processing" | "done" | "error" | "cancelled
 export interface QueueJob {
   id: string; action: string; title: string; inputs: string[]; output: string; options: Record<string, unknown>;
   status: JobStatus; progress: number; etaSeconds?: number; error?: string; result?: JobResult;
+  phase?: string; downloadedBytes?: number; totalBytes?: number; speedBytes?: number; indeterminate?: boolean;
 }
 
 export interface HistoryItem {
@@ -55,6 +64,25 @@ export interface MediaInfo {
   audioStreams: { index: number; codec: string; channels?: number; language?: string }[];
 }
 
-export interface ToolStatus { ffmpeg?: string; ffprobe?: string; exiftool?: string; hardwareEncoders: string[]; }
+export interface ToolStatus {
+  ffmpeg?: string; ffprobe?: string; exiftool?: string; ytDlp?: string; deno?: string; qpdf?: string; pdfium?: string;
+  hardwareEncoders: string[];
+}
 export interface PaletteColor { hex: string; rgb: [number, number, number]; population: number; }
 export interface WebScanResult { kind: string; sourceUrl: string; summary: Record<string, unknown>; rows: Record<string, unknown>[]; }
+
+export interface DownloadFormat {
+  formatId: string; label: string; extension: string; videoCodec?: string; audioCodec?: string;
+  height?: number; bitrate?: number; fileSize?: number;
+}
+export interface DownloadEntry {
+  index: number; id: string; title: string; webpageUrl: string; duration?: number; thumbnail?: string;
+}
+export interface DownloadInfo {
+  id: string; title: string; platform: string; uploader?: string; duration?: number; thumbnail?: string; webpageUrl: string;
+  isPlaylist: boolean; entries: DownloadEntry[]; formats: DownloadFormat[]; subtitleLanguages: string[];
+}
+export interface DownloaderUpdateStatus {
+  currentVersion: string; latestVersion: string; updateAvailable: boolean; managedBinary: boolean; verified: boolean; message: string;
+}
+export interface PdfInfo { path: string; pages: number; size: number; encrypted: boolean; passwordRequired: boolean; }

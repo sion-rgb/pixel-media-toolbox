@@ -1,6 +1,6 @@
 [package]
 name = "pixel-media-toolbox"
-version = "1.0.0"
+version = "1.1.0"
 description = "Fast, local and private multimedia utility suite"
 authors = ["Pixel Media Toolbox contributors"]
 edition = "2024"
@@ -15,7 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.5.6", features = [] }
 
 [dependencies]
-tauri = { version = "2.11.1", features = [] }
+tauri = { version = "2.11.1", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2.7.2"
 tauri-plugin-opener = "2.5.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -36,6 +36,8 @@ futures = "0.3"
 thiserror = "2.0"
 sha2 = "0.10"
 hex = "0.4"
+printpdf = { version = "0.12.6", default-features = false, features = ["jpeg", "png", "webp"] }
+pdfium-render = { version = "0.9.3", default-features = false, features = ["pdfium_7881", "image_025", "thread_safe"] }
 
 [dev-dependencies]
 tempfile = "3.25"

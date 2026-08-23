@@ -32,6 +32,10 @@ pub struct ProgressPayload {
     pub eta_seconds: Option<u64>,
     pub filename: String,
     pub phase: String,
+    pub downloaded_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+    pub speed_bytes: Option<f64>,
+    pub indeterminate: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -66,11 +70,15 @@ pub struct ToolStatus {
     pub ffmpeg: Option<String>,
     pub ffprobe: Option<String>,
     pub exiftool: Option<String>,
+    pub yt_dlp: Option<String>,
+    pub deno: Option<String>,
+    pub qpdf: Option<String>,
+    pub pdfium: Option<String>,
     pub hardware_encoders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub output_folder: String,
     pub language: String,
@@ -86,6 +94,12 @@ pub struct AppSettings {
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
     pub exiftool_path: String,
+    pub yt_dlp_path: String,
+    pub qpdf_path: String,
+    pub pdfium_path: String,
+    pub assistant_enabled: bool,
+    pub assistant_animations: bool,
+    pub download_notice_dismissed: bool,
 }
 
 impl Default for AppSettings {
@@ -105,8 +119,75 @@ impl Default for AppSettings {
             ffmpeg_path: String::new(),
             ffprobe_path: String::new(),
             exiftool_path: String::new(),
+            yt_dlp_path: String::new(),
+            qpdf_path: String::new(),
+            pdfium_path: String::new(),
+            assistant_enabled: true,
+            assistant_animations: true,
+            download_notice_dismissed: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadFormat {
+    pub format_id: String,
+    pub label: String,
+    pub extension: String,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    pub height: Option<u64>,
+    pub bitrate: Option<f64>,
+    pub file_size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadEntry {
+    pub index: usize,
+    pub id: String,
+    pub title: String,
+    pub webpage_url: String,
+    pub duration: Option<f64>,
+    pub thumbnail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadInfo {
+    pub id: String,
+    pub title: String,
+    pub platform: String,
+    pub uploader: Option<String>,
+    pub duration: Option<f64>,
+    pub thumbnail: Option<String>,
+    pub webpage_url: String,
+    pub is_playlist: bool,
+    pub entries: Vec<DownloadEntry>,
+    pub formats: Vec<DownloadFormat>,
+    pub subtitle_languages: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloaderUpdateStatus {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub managed_binary: bool,
+    pub verified: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfInfo {
+    pub path: String,
+    pub pages: usize,
+    pub size: u64,
+    pub encrypted: bool,
+    pub password_required: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,8 +216,12 @@ pub struct WebScanRequest {
     pub max_links: usize,
 }
 
-fn default_pages() -> usize { 10 }
-fn default_links() -> usize { 100 }
+fn default_pages() -> usize {
+    10
+}
+fn default_links() -> usize {
+    100
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

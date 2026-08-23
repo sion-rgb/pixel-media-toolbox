@@ -27,8 +27,22 @@ Pixel Media Toolbox application source is MIT licensed. The following bundled or
 
 ## Embedded conversion and processing libraries
 
+### yt-dlp 2026.08.19 and Deno 2.9.5
+
+- yt-dlp: official `yt-dlp.exe`, Unlicense; official executable third-party notices are bundled in `yt-dlp-THIRD_PARTY_LICENSES.txt`.
+- Deno: official Windows x64 runtime, MIT.
+- yt-dlp is an independent executable. The app's updater accepts only the official GitHub release and verifies the asset's published SHA-256 digest.
+
+### qpdf 12.4.0 and PDFium chromium/7881
+
+- qpdf official MSVC64 binary: Apache License 2.0; invoked as an independent executable.
+- PDFium binary from `bblanchon/pdfium-binaries`: packaging/build scripts MIT; PDFium and its bundled dependencies retain their upstream licenses under `src-tauri/resources/licenses/pdfium/`.
+- Exact license copies are bundled under `src-tauri/resources/licenses/`.
+
 - Ferrous OpenCC 0.4.0 — Apache-2.0; embedded OpenCC-style Chinese dictionaries and conversion pipeline. https://github.com/apoint123/ferrous-opencc
 - image 0.25 — MIT OR Apache-2.0. https://github.com/image-rs/image
+- pdfium-render 0.9.3 — MIT OR Apache-2.0.
+- printpdf 0.12.6 — MIT.
 - rusqlite / SQLite — rusqlite MIT; SQLite public domain.
 - reqwest, Tokio, Serde, scraper, quick-xml, encoding_rs, chardetng, regex, futures, thiserror — permissive MIT and/or Apache-2.0 licenses as recorded in `Cargo.lock` and their crate manifests.
 
