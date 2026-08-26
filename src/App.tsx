@@ -6,6 +6,8 @@ import { QueueDrawer } from "./components/QueueDrawer";
 import { ToolWorkspace } from "./components/ToolWorkspace";
 import { PdfWorkspace } from "./components/PdfWorkspace";
 import { Assistant } from "./components/Assistant";
+import { CreatorWorkspace } from "./components/CreatorWorkspace";
+import { WorkflowWorkspace } from "./components/WorkflowWorkspace";
 import { HomePage } from "./pages/HomePage";
 import { CategoryPage } from "./pages/CategoryPage";
 import { RecentPage } from "./pages/RecentPage";
@@ -13,8 +15,21 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { AboutPage } from "./pages/AboutPage";
 import { DownloadPage } from "./pages/DownloadPage";
 import { categoryForPath, toolById } from "./data/tools";
-import { detectTools, getHistory, loadSettings, saveSettings } from "./services/bridge";
-import { defaultSettings, type AppSettings, type NavId, type ToolDefinition, type ToolStatus } from "./types";
+import {
+  detectTools,
+  getHistory,
+  loadSettings,
+  saveSettings,
+} from "./services/bridge";
+import {
+  defaultSettings,
+  type AppSettings,
+  type HistoryItem,
+  type NavId,
+  type ToolDefinition,
+  type ToolStatus,
+} from "./types";
+import { normalizeLocale } from "./i18n";
 import { useAudio } from "./hooks/useAudio";
 import { useQueue } from "./hooks/useQueue";
 
@@ -26,18 +41,39 @@ function App() {
   const [settingsReady, setSettingsReady] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [recentCount, setRecentCount] = useState(0);
+  const [recent, setRecent] = useState<HistoryItem[]>([]);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [toolStatus, setToolStatus] = useState<ToolStatus>();
   const play = useAudio(settings);
-  const completed = useCallback((success: boolean) => {
-    play(success ? "success" : "error");
-    if (success) { setRecentCount((n) => n + 1); setHistoryRefresh((n) => n + 1); }
-  }, [play]);
+  const completed = useCallback(
+    (success: boolean) => {
+      play(success ? "success" : "error");
+      if (success) {
+        setRecentCount((n) => n + 1);
+        setHistoryRefresh((n) => n + 1);
+      }
+    },
+    [play],
+  );
   const queue = useQueue(settings, completed);
 
   useEffect(() => {
-    Promise.all([loadSettings().catch(() => defaultSettings), detectTools().catch(() => undefined), getHistory().catch(() => [])])
-      .then(([saved, tools, history]) => { setSettings(saved); setToolStatus(tools); setRecentCount(history.length); setSettingsReady(true); });
+    Promise.all([
+      loadSettings().catch(() => defaultSettings),
+      detectTools().catch(() => undefined),
+      getHistory().catch(() => []),
+    ]).then(([saved, tools, history]) => {
+      setSettings({
+        ...defaultSettings,
+        ...saved,
+        language: normalizeLocale(saved.language),
+      });
+      setToolStatus(tools);
+      setRecentCount(history.length);
+      setRecent(history);
+      setSettingsReady(true);
+    });
   }, []);
   useEffect(() => {
     if (!settingsReady || !("__TAURI_INTERNALS__" in window)) return;
@@ -47,40 +83,218 @@ function App() {
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     let unlisten: (() => void) | undefined;
-    getCurrentWebview().onDragDropEvent((event) => {
-      if (event.payload.type === "drop") {
-        const paths = event.payload.paths; setFiles(paths); play("drop");
-        if (!selectedTool) { const category = categoryForPath(paths[0]); if (category) setActive(category); }
-      }
-    }).then((fn) => { unlisten = fn; }).catch(() => undefined);
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "drop") {
+          const paths = event.payload.paths;
+          setFiles(paths);
+          play("drop");
+          if (!selectedTool) {
+            const category = categoryForPath(paths[0]);
+            if (category) setActive(category);
+          }
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => undefined);
     return () => unlisten?.();
   }, [play, selectedTool]);
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
-    document.documentElement.dataset.motion = settings.reducedMotion ? "reduced" : "full";
-    document.documentElement.style.fontSize = `${settings.uiScale * 16}px`;
-  }, [settings.theme, settings.reducedMotion, settings.uiScale]);
+    document.documentElement.dataset.motion = settings.reducedMotion
+      ? "reduced"
+      : "full";
+    document.documentElement.style.fontSize = `${settings.uiScale * settings.fontSize * 16}px`;
+    document.documentElement.dataset.animations = settings.animations
+      ? "on"
+      : "off";
+  }, [
+    settings.theme,
+    settings.reducedMotion,
+    settings.uiScale,
+    settings.fontSize,
+    settings.animations,
+  ]);
+  useEffect(() => {
+    document
+      .querySelector("main.content")
+      ?.scrollTo({ top: 0, behavior: "instant" });
+  }, [active, selectedTool]);
 
-  const navigate = (id: NavId) => { play("click"); setActive(id); setSelectedTool(undefined); if (id === "home") setFiles([]); };
-  const chooseTool = (tool: ToolDefinition) => { play("click"); setSelectedTool(tool); };
-  const chooseQuickTool = (id: string) => { const tool = toolById(id); if (!tool) return; if (tool.category === "download") { navigate("download"); return; } setActive(tool.category); chooseTool(tool); };
-  const enqueue = async (spec: Parameters<typeof queue.enqueue>[0]) => { play("start"); await queue.enqueue(spec); setQueueOpen(true); };
-  const categoryActive = ["video", "image", "audio", "pdf", "subtitle", "design", "web"].includes(active);
+  const navigate = (id: NavId) => {
+    play("click");
+    setActive(id);
+    setSelectedTool(undefined);
+    if (id === "home") setFiles([]);
+  };
+  const chooseTool = (tool: ToolDefinition) => {
+    play("click");
+    setSelectedTool(tool);
+  };
+  const chooseQuickTool = (id: string) => {
+    const tool = toolById(id);
+    if (!tool) return;
+    if (tool.category === "download") {
+      navigate("download");
+      return;
+    }
+    setActive(tool.category);
+    chooseTool(tool);
+  };
+  const enqueue = async (spec: Parameters<typeof queue.enqueue>[0]) => {
+    play("start");
+    await queue.enqueue(spec);
+    setQueueOpen(true);
+  };
+  const categoryActive = [
+    "video",
+    "image",
+    "audio",
+    "document",
+    "subtitle",
+    "design",
+    "web",
+    "workflow",
+  ].includes(active);
+  const creatorIds = [
+    "video.quick_edit",
+    "video.photo_video",
+    "image.privacy_clean",
+    "image.duplicates",
+    "document.pdf_to_pptx",
+    "document.html_to_pdf",
+    "document.html_to_pptx",
+    "document.html_to_image",
+    "document.markdown",
+    "document.ocr",
+    "subtitle.qc",
+    "subtitle.fps",
+    "subtitle.reflow",
+    "subtitle.burn",
+  ];
 
-  return <div className="app-shell">
-    <Sidebar active={active} onNavigate={navigate} />
-    <main className="content-shell">
-      {selectedTool ? selectedTool.category === "pdf" ? <PdfWorkspace tool={selectedTool} files={files} onFiles={setFiles} settings={settings} enqueue={enqueue} onBack={() => setSelectedTool(undefined)} /> : <ToolWorkspace tool={selectedTool} files={files} onFiles={setFiles} settings={settings} enqueue={enqueue} onBack={() => setSelectedTool(undefined)} />
-        : active === "home" ? <HomePage files={files} onFiles={(paths) => { setFiles(paths); const category = categoryForPath(paths[0]); if (category) setActive(category); }} onNavigate={navigate} onQuickTool={chooseQuickTool} recentCount={recentCount} />
-        : active === "download" ? <DownloadPage settings={settings} onSettings={setSettings} enqueue={enqueue} />
-        : categoryActive ? <CategoryPage category={active} onTool={chooseTool} />
-        : active === "recent" ? <RecentPage refreshKey={historyRefresh} onCount={setRecentCount} onRunAgain={(item) => { const tool = toolById(item.action); if (tool) { setActive(tool.category); setSelectedTool(tool); setFiles(item.inputPath.split(" | ")); } }} />
-        : active === "settings" ? <SettingsPage settings={settings} onChange={setSettings} toolStatus={toolStatus} />
-        : <AboutPage status={toolStatus} />}
-    </main>
-    <QueueDrawer jobs={queue.jobs} open={queueOpen} onToggle={() => setQueueOpen((value) => !value)} onCancel={queue.cancel} onRetry={queue.retry} onClear={queue.clearCompleted} />
-    <Assistant active={active} files={files} jobs={queue.jobs} settings={settings} onSettings={setSettings} />
-  </div>;
+  return (
+    <div
+      className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}
+      data-recent-count={recentCount}
+    >
+      <Sidebar
+        active={active}
+        language={settings.language}
+        collapsed={sidebarCollapsed}
+        onToggle={() => setSidebarCollapsed((value) => !value)}
+        onNavigate={navigate}
+      />
+      <main className="content-shell">
+        {selectedTool ? (
+          selectedTool.id.startsWith("pdf.") ? (
+            <PdfWorkspace
+              tool={selectedTool}
+              files={files}
+              onFiles={setFiles}
+              settings={settings}
+              enqueue={enqueue}
+              onBack={() => setSelectedTool(undefined)}
+            />
+          ) : selectedTool.id.startsWith("workflow.") ? (
+            <WorkflowWorkspace
+              tool={selectedTool}
+              files={files}
+              onFiles={setFiles}
+              settings={settings}
+              enqueue={enqueue}
+              onBack={() => setSelectedTool(undefined)}
+            />
+          ) : creatorIds.includes(selectedTool.id) ? (
+            <CreatorWorkspace
+              tool={selectedTool}
+              files={files}
+              onFiles={setFiles}
+              settings={settings}
+              enqueue={enqueue}
+              onBack={() => setSelectedTool(undefined)}
+            />
+          ) : (
+            <ToolWorkspace
+              tool={selectedTool}
+              files={files}
+              onFiles={setFiles}
+              settings={settings}
+              enqueue={enqueue}
+              onBack={() => setSelectedTool(undefined)}
+            />
+          )
+        ) : active === "home" ? (
+          <HomePage
+            files={files}
+            language={settings.language}
+            recent={recent}
+            onFiles={(paths) => {
+              setFiles(paths);
+              const category = categoryForPath(paths[0]);
+              if (category) setActive(category);
+            }}
+            onNavigate={navigate}
+            onQuickTool={chooseQuickTool}
+          />
+        ) : active === "download" ? (
+          <DownloadPage
+            settings={settings}
+            onSettings={setSettings}
+            enqueue={enqueue}
+          />
+        ) : categoryActive ? (
+          <CategoryPage
+            category={active}
+            language={settings.language}
+            onTool={chooseTool}
+          />
+        ) : active === "recent" ? (
+          <RecentPage
+            language={settings.language}
+            refreshKey={historyRefresh}
+            onCount={setRecentCount}
+            onItems={setRecent}
+            onRunAgain={(item) => {
+              const tool = toolById(item.action);
+              if (tool) {
+                setActive(tool.category);
+                setSelectedTool(tool);
+                setFiles(item.inputPath.split(" | "));
+              }
+            }}
+          />
+        ) : active === "settings" ? (
+          <SettingsPage
+            settings={settings}
+            onChange={setSettings}
+            toolStatus={toolStatus}
+          />
+        ) : (
+          <AboutPage status={toolStatus} language={settings.language} />
+        )}
+      </main>
+      <QueueDrawer
+        jobs={queue.jobs}
+        open={queueOpen}
+        onToggle={() => setQueueOpen((value) => !value)}
+        onCancel={queue.cancel}
+        onRetry={queue.retry}
+        onClear={queue.clearCompleted}
+        language={settings.language}
+      />
+      <Assistant
+        active={active}
+        files={files}
+        jobs={queue.jobs}
+        settings={settings}
+        onSettings={setSettings}
+        onNavigate={navigate}
+      />
+    </div>
+  );
 }
 
 export default App;

@@ -1,186 +1,96 @@
-# Pixel Media Toolbox
+# Pixel Media Toolbox v1.2
 
-**Fast + Local + Private + Practical Multimedia Utility Suite**
+**Creator Workflow Edition — fast, local, private creator utilities for Windows.**
 
-Pixel Media Toolbox is a Windows desktop application for responsible public-media downloads, PDF work, video, image, audio, subtitle, design and website-audit jobs. It keeps technical detail out of the normal workflow:
+Pixel Media Toolbox turns common media and document chores into a consistent flow:
 
-> Drop files → select an action → start.
+> Drop → choose → start
 
-No product sign-in, cloud service, API key or media upload is required. Local media and PDF processing works offline; Web Media Download and website audits connect only when you request them.
+The main interface is available in Traditional Chinese, English and Japanese. Local media, PDF, OCR, subtitle and document jobs do not upload the user's files. Network access occurs only for explicitly requested public-media downloads, bounded website audits, or updater checks.
 
-![Pixel Media Toolbox home](docs/screenshots/home.png)
+## What is new in v1.2
 
-## Features
+- Larger interface with 90%, 100%, 110%, 125% and 150% UI scales, independent font sizing, visible focus states, reduced motion and a Soft Retro theme.
+- Creator home screen with eight large quick actions and a collapsible navigation rail.
+- **Photo Video:** ordered images, optional music, aspect presets, fit/fill/blur backgrounds, duration, fades, slides, dissolves and slow zoom.
+- **Video Quick Edit:** trim, crop, rotate, flip, speed, fades, audio replace/remove, watermark, subtitle burn-in, GIF/WebP, thumbnail and contact-sheet outputs.
+- **Documents:** PDF → PPTX, HTML → PDF, HTML → PPTX, HTML → PNG/JPG and Markdown → HTML/PDF.
+- **Local OCR:** Traditional Chinese, English and Japanese TXT or searchable-PDF output.
+- **Subtitle 2.0:** QC report, overlap/read-speed checks, cleanup, FPS conversion, reflow and video burn-in.
+- **Privacy Clean** and **Duplicate Media Finder** with explicit file actions.
+- Reusable **Recipes** and disabled-by-default **Watch Folders**.
+- A redesigned adult creator-tech PIXIE assistant with 20 transparent pixel-art states. PIXIE uses fixed local messages and is not a chatbot.
 
-- Universal drag-and-drop, browse, Unicode paths and batch queues.
-- Real FFmpeg progress derived from processed media time—never a timer simulation.
-- Safe output naming; source files are never overwritten.
-- Local job history and settings in SQLite (media content is not stored in the database).
-- Hardware encoder detection for NVIDIA NVENC, Intel Quick Sync and AMD AMF, with automatic CPU fallback.
-- Four original pixel themes, keyboard focus, UI scaling and reduced motion.
-- Original low-volume 8-bit UI sounds and three optional chiptune loops; music is off by default.
-- Verified official yt-dlp + Deno download engine with real bytes, speed and ETA, explicit playlist selection, cancellation and a digest-checking updater.
-- Six real PDF workflows backed by qpdf, PDFium and printpdf: merge, compress, split, reorder, images to PDF and PDF to images.
-- Original 32-bit-style PIXIE desktop assistant with ten local, deterministic states. PIXIE is not a chatbot and sends no prompts anywhere.
+## Existing toolbox
 
-## Installation
+- Video conversion, compression, resize, merge, audio/frame extraction and real FFmpeg progress.
+- Image conversion, compression, resize, crop, WebP/AVIF and metadata inspection/cleanup.
+- Audio conversion, normalization, trim and track extraction.
+- PDF merge, compression, split, reorder, images-to-PDF and page rendering.
+- Subtitle SRT/VTT/ASS conversion, timestamp shift, merge/split, encoding repair and Chinese conversion.
+- Social-size, safe-area, color, palette, SVG and bounded website-audit utilities.
+- Responsible public-media downloading through a verified yt-dlp engine. It does not bypass DRM, authentication, subscriptions, private access, geo-controls or website restrictions.
 
-1. Download `Pixel-Media-Toolbox-Setup-1.1.0.exe` or `Pixel-Media-Toolbox-1.1.0.msi` from the [v1.1.0 release](https://github.com/sion-rgb/pixel-media-toolbox/releases/tag/v1.1.0).
-2. Compare the file's SHA-256 value with `SHA256SUMS.txt`.
-3. Run the installer and launch **Pixel Media Toolbox** from the Start menu.
+## Install
 
-The v1.1.0 installers are unsigned because the project does not have a commercial code-signing certificate. Windows may display an unknown-publisher warning. Do not download installers from unofficial mirrors.
+1. Download the v1.2.0 installer or portable ZIP from the [v1.2.0 release](https://github.com/sion-rgb/pixel-media-toolbox/releases/tag/v1.2.0).
+2. Verify it against `SHA256SUMS.txt`.
+3. Run the installer, or extract the portable ZIP and launch `Pixel Media Toolbox.exe`.
 
-## Quick Start
+The Windows packages are currently unsigned. Windows may display an unknown-publisher warning; verify the checksum and obtain packages only from the official repository.
 
-1. Open the app.
-2. Drop a file on the home screen or choose a category.
-3. Select a large tool card such as **COMPRESS** or **WEBP / AVIF**.
-4. Pick the simple preset you want.
-5. Press the action button. The real job appears in the queue.
-6. Use **OPEN FILE** or **OPEN FOLDER** when it finishes.
+## Quick start
 
-By default, output goes to a `Pixel Media Output` folder beside the source. Change this in Settings if needed.
+1. Open the app and choose 繁體中文, English or 日本語 in Settings.
+2. Drop files on Home, or open a category.
+3. Choose a tool and its basic preset.
+4. Press Start. The queue shows real processing progress.
+5. Open the finished file or its folder from the queue.
 
-## Web Media Download
+Outputs use collision-safe names and never overwrite source files. The default destination is a `Pixel Media Output` folder beside the input; it can be changed in Settings.
 
-- Paste and analyze a public media or playlist URL handled by a named yt-dlp extractor before choosing output. The generic arbitrary-URL extractor is disabled as a network-safety boundary.
-- Inspect source title, uploader, duration, thumbnail, extractor, available formats and subtitle languages reported by the source.
-- Save video as MP4/WebM or audio as MP3/M4A/WAV/FLAC, with Best/1080p/720p/480p quick choices and exact reported format IDs in Advanced.
-- Playlists never download implicitly: select individual rows or press **DOWNLOAD ALL** explicitly. Every selected item becomes its own cancellable queue job.
-- The queue shows actual downloaded bytes, known/estimated total, bytes per second and ETA. Unknown totals use an indeterminate bar instead of invented percentages.
-- MP4 prefers AVC1/AAC and uses FFmpeg only when container/post-processing needs it. Metadata embedding is on; thumbnail saving is off.
-- The in-app updater checks only the official yt-dlp GitHub release, requires its published SHA-256 digest and installs atomically into per-user app data.
+## Privacy and safety
 
-Use this tool only for public media you own or are authorized to save. Pixel Media Toolbox does not bypass DRM, authentication, private access, subscriptions, geo-controls or website restrictions. Extractors can temporarily break when websites change.
+- Local jobs run on the computer using bundled FFmpeg, qpdf, PDFium, ExifTool and Tesseract components.
+- Watch Folders are disabled by default and run only while the app is open.
+- Duplicate deletion requires confirmation; moving duplicates requires an explicit destination.
+- PIXIE has no microphone, speech synthesis, free-text input, model call or network feature.
+- The product has no account requirement and no telemetry pipeline.
 
-## PDF Toolbox
+## Document conversion notes
 
-- **Merge PDF:** reorder and combine two or more documents.
-- **Compress PDF:** qpdf object-stream, Flate and embedded-JPEG optimization with Light (85), Balanced (68) and Strong (48) image-quality presets. Vector text stays vector; text-only PDFs may shrink only slightly.
-- **Split PDF:** every page, comma-separated page/ranges, or every N pages, producing numbered outputs without overwrite.
-- **Reorder Pages:** lazily rendered thumbnails, batches of 50, drag order, 90-degree rotation and page removal.
-- **Images to PDF:** ordered JPG/PNG/WebP images on A4 Fit/Fill or original-dimension pages.
-- **PDF to Images:** PDFium page rendering to PNG, quality-92 JPG or lossless WebP at 72/150/300 DPI.
+- **PDF → PPTX / HTML → PPTX** offers Visual Fidelity and Editable — Best Effort modes. Visual mode prioritizes appearance. Editable mode also adds extracted text, but complex fonts, masks, tables and responsive layouts may require manual adjustment.
+- Slide-oriented HTML can use `section.slide` blocks; ordinary HTML is exported as one slide/page view.
+- **OCR → searchable PDF** preserves a page image and adds an invisible text layer. Accuracy depends on scan quality, rotation, language and typography.
+- Encrypted PDFs require the password the user already knows. Password guessing is not implemented.
 
-Encrypted PDFs are supported when you supply the known password. No password guessing or cracking is implemented. Rendering is page-by-page and capped at 120 megapixels per page for memory safety.
+## Formats
 
-## PIXIE Assistant
-
-PIXIE is an original pixel character with Idle, Hello, Thinking, Processing, Success, Error, Drag File, Download, PDF and Sleep states. Her message pools are fixed in the application source: there is no generative model, microphone, speech synthesis, network call or free-text chat. Collapse or hide her at any time; animation has its own toggle and follows Reduced Motion.
-
-## Video Tools
-
-![Video compression](docs/screenshots/video-compress.png)
-
-- **Convert:** MP4, MOV, MKV and WebM output with H.264/AAC or VP9/Opus defaults.
-- **Compress:** Smaller, Balanced and High Quality presets with original/result/saved sizes.
-- **Resize:** 4K, 1440p, 1080p and 720p; 16:9, 9:16, 1:1, 4:5 and 3:4; Fit, Fill and Crop. Stretching is never the default.
-- **Extract Audio:** MP3, WAV, AAC, FLAC and M4A.
-- **Extract Frames:** One timestamp, every N seconds, every N frames or FPS sampling; JPG, PNG and WebP.
-- **Merge:** Reorder clips. Compatible streams use stream copy; incompatible streams are normalized and re-encoded.
-
-FFprobe supplies duration, resolution, video/audio codecs, FPS, bitrate, rotation, container and audio-stream information to the engine.
-
-## Image Tools
-
-![Image tools](docs/screenshots/image-tools.png)
-
-- Convert and batch-compress JPG/JPEG, PNG, WebP, AVIF, TIFF, BMP and GIF.
-- Resize without accidental stretching, and perform exact numeric crops with a preview.
-- Dedicated WebP/AVIF flow for website assets.
-- Read EXIF metadata, then remove GPS, remove all metadata, or preserve copyright while removing other fields. Changes are always written to a copy.
-
-## Audio Tools
-
-- Convert MP3, WAV, AAC, FLAC, OGG and M4A.
-- Normalize with FFmpeg `loudnorm` (default target: −16 LUFS).
-- Preview and trim with start/end controls and a simple timeline.
-- Extract the primary or selected audio stream from media containers.
-
-## Subtitle Tools
-
-![Subtitle tools](docs/screenshots/subtitle-tools.png)
-
-- Real parsing and serialization for SRT, WebVTT and ASS—not search-and-replace conversion.
-- Shift all cues forward or backward; negative timestamps are clamped safely.
-- Merge and time-sort files, or split by cue index/timestamp.
-- Detect common legacy encodings and write UTF-8 without changing subtitle meaning.
-- Embedded OpenCC-compatible dictionaries for Simplified, Traditional, Hong Kong and Taiwan profiles.
-
-## Design Tools
-
-- Social resizing from updateable JSON presets for YouTube, Instagram, Facebook, LinkedIn and TikTok.
-- Safe-area preview/export from updateable config data for Shorts, Reels, TikTok and Stories.
-- HEX, RGB and HSL color picker with copy buttons.
-- Local dominant-palette extraction (5–8 colors) and PNG/JSON export.
-- Conservative SVG cleanup with preview-safe comment and whitespace removal.
-
-Social interfaces change. Safe-area presets may require future updates; the data lives in `src/data/safe-areas.json` and `src-tauri/resources/config/safe-areas.json`.
-
-## Web Tools
-
-- **Image Optimizer:** shared local WebP engine with a maximum width.
-- **ALT Checker:** total, missing, empty and existing ALT attributes; it audits but does not invent AI text.
-- **Sitemap Checker:** sitemap and sitemap-index entries with HTTP status and last-modified data.
-- **Broken Links:** OK, redirect, broken, timeout and HTTP status results.
-
-Website audits allow only HTTP/HTTPS, cap redirects and request duration, restrict scans to at most 10 pages / 100 links by default, and block localhost, loopback, link-local and private network targets. They are intentionally not aggressive crawlers.
-
-## Privacy and Offline Processing
-
-Video, image, audio, subtitle and design operations run entirely on the computer. The app bundles FFmpeg, FFprobe and ExifTool; OpenCC-compatible conversion runs as embedded Rust code. It performs no product telemetry and needs no account.
-
-Web Media Download makes requests only after Analyze/Download/Check Update. Website audits make direct requests only after **CHECK**. Local media/PDF operations and PIXIE do not require the network.
-
-## Supported Formats
-
-| Kind | Input / output coverage |
+| Area | Common input/output |
 | --- | --- |
-| Video | MP4, MOV, MKV, AVI, WebM, M4V and other FFmpeg-readable containers |
+| Video | MP4, MOV, MKV, AVI, WebM, M4V, animated GIF/WebP |
 | Image | JPG/JPEG, PNG, WebP, AVIF, TIFF, BMP, GIF |
-| Audio | MP3, WAV, AAC, FLAC, OGG, M4A and media-container audio tracks |
+| Audio | MP3, WAV, AAC, FLAC, OGG, M4A |
 | Subtitle | SRT, VTT, ASS/SSA |
-| PDF | PDF input/output; JPG, PNG and WebP page/image conversion |
-| Design | SVG input; PNG/JSON guide and palette output |
+| Document | PDF, PPTX, HTML, Markdown, TXT, JPG/PNG |
 
-Exact decode support follows the bundled FFmpeg 8.1 build.
+Exact codec coverage follows the bundled FFmpeg build.
 
-## Advanced Mode
+## Build from source
 
-![Settings and performance controls](docs/screenshots/settings.png)
-
-Advanced controls are collapsed by default. Enable Advanced Mode in Settings to keep technical controls visible. Video controls include codec, CRF, optional bitrate, resolution, FPS, audio bitrate, threads and hardware encoder selection. Custom FFmpeg, FFprobe, ExifTool, yt-dlp, qpdf and PDFium paths are available.
-
-## Hardware Acceleration
-
-`AUTO` checks the bundled FFmpeg encoder list for NVENC, Quick Sync and AMF. A compiled encoder may still fail when its driver or physical device is unavailable; Pixel Media Toolbox automatically retries the operation with CPU encoding. Choose `CPU` in Settings to skip hardware attempts.
-
-## Build From Source
-
-Requirements:
-
-- Windows 11 x64
-- Node.js 24 LTS and pnpm 11
-- Rust stable with the `x86_64-pc-windows-msvc` target
-- Visual Studio C++ Build Tools and Windows SDK
-- WebView2 Runtime (included with current Windows 11)
+Requirements: Windows 11 x64, Node.js 24 LTS, pnpm 11, Rust stable with MSVC build tools, Microsoft Edge and WebView2.
 
 ```powershell
-git clone https://github.com/sion-rgb/pixel-media-toolbox.git
-cd pixel-media-toolbox
 pnpm install --frozen-lockfile
 ./scripts/fetch-tools.ps1
-pnpm test
-pnpm build
-cargo test --manifest-path src-tauri/Cargo.toml
+pnpm check
+cargo test --manifest-path src-tauri/Cargo.toml --lib
 pnpm tauri build
-./scripts/package-release.ps1
 ```
 
-The fetch script downloads pinned, redistributable Windows tool packages. The executables are excluded from normal Git history because each FFmpeg executable exceeds GitHub's 100 MB source-file limit; they are embedded in release installers and work offline at runtime.
+The fetch script downloads pinned runtime packages and verifies hashes before staging them under `src-tauri/resources/tools/`. Large executables are excluded from normal Git history and embedded only in release packages.
 
-Run the real media smoke suite:
+## Verification
 
 ```powershell
 ./scripts/smoke-test.ps1
@@ -188,44 +98,27 @@ Run the real media smoke suite:
 ./scripts/pdf-smoke-test.ps1 -Python C:\path\to\python.exe -PopplerBin C:\path\to\poppler\bin
 ```
 
-## Project Structure
+See `QA_REPORT_v1.2.0.md` for the release matrix and `docs/LOCALIZATION.md` for language behavior.
+
+## Project structure
 
 ```text
-src/                     React UI, feature pages, queue and settings
-src/data/                Social and safe-area preset config
-src-tauri/src/           Rust commands, download, PDF, media, subtitles, web safety, storage
-src-tauri/resources/     Bundled runtime tools, config and licenses
-public/audio/            Original SFX and three generated chiptune loops
-public/assistant/        Original PIXIE source sheet and ten transparent state sprites
-tests/fixtures/          Tiny legal media and Unicode-path fixtures
-scripts/                 Reproducible tool fetch and smoke test
-docs/screenshots/        Screenshots captured from the running UI
+src/                     React UI, localization, creator workspaces and queue
+src/data/                Tool catalog, Recipes and updateable presets
+src-tauri/src/           Rust media, document, OCR, PDF, subtitle and safety code
+src-tauri/resources/     Bundled runtime tools, language data and licenses
+public/assistant/        PIXIE v1.2 source sheet and 20 transparent states
+tests/fixtures/          Small legal QA fixtures
+scripts/                 Reproducible fetch, QA and packaging scripts
 ```
 
-## Troubleshooting
+## Known limitations
 
-- **Unable to process this file:** Open **DETAILS** in the queue. The app preserves the operation, exit code and FFmpeg/ExifTool diagnostic tail.
-- **Hardware encoding failed:** The job should retry on CPU automatically. Update the graphics driver or choose CPU explicitly.
-- **No output permission / read-only folder:** Choose another output folder in Settings.
-- **Antivirus warning:** Verify the SHA-256 checksum. The release is unsigned; bundled multimedia tools can also attract heuristic scanners.
-- **Web page is blocked:** Private/local addresses and non-HTTP protocols are blocked intentionally.
-- **Missing tool in a source build:** Run `scripts/fetch-tools.ps1` again.
-- **DOWNLOAD error such as LOGIN REQUIRED / DRM PROTECTED:** The restriction is intentional and is not bypassed. Use a public, permitted source.
-- **Extractor outdated:** Use **CHECK UPDATE** in Download. Only the verified official release is accepted.
-- **Encrypted PDF:** Enter the password you already know. Corrupted files are rejected with a clear error.
-
-## Known Limitations
-
-- v1.1.0 is built and tested for Windows 11 x64. Windows 10 x64, macOS and Linux were not tested for this release; no non-Windows package is shipped. See `PLATFORM_SUPPORT.md`.
+- v1.2.0 is built and verified for Windows 11 x64. No macOS or Linux package is shipped.
 - Installers are not code-signed.
-- Conservative SVG cleanup is not a full vector editor and intentionally avoids risky path rewrites.
-- Mixed-codec merge is re-encoded and can take longer than compatible stream-copy merge.
-- Very large AVIF batches may be CPU-intensive.
-- Website scanning is deliberately bounded and is not a whole-site enterprise crawler.
-- Safe-area data is a snapshot and may need updates when social applications change their interfaces.
+- Website extractors can temporarily break when a source changes.
+- Editable PPTX is best-effort and may require cleanup for complex source layouts.
 
 ## License
 
-Application source is licensed under the [MIT License](LICENSE). Bundled tools are not MIT: see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Original UI audio and generated music are documented in [ASSET_LICENSES.md](ASSET_LICENSES.md).
-
-Version: **1.1.0**
+Application source and original project assets are MIT licensed. Bundled tools retain their respective licenses; see `THIRD_PARTY_LICENSES.md` and `ASSET_LICENSES.md`.

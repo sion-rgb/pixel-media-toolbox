@@ -83,11 +83,34 @@ $PdfiumDestination = Join-Path $ToolRoot "pdf\pdfium"
 New-Item -ItemType Directory -Force -Path $PdfiumDestination | Out-Null
 Copy-Item -LiteralPath (Join-Path $PdfiumExtract "bin\pdfium.dll") -Destination (Join-Path $PdfiumDestination "pdfium.dll") -Force
 
+$OcrDestination = Join-Path $ToolRoot "ocr"
+$TesseractArchive = Join-Path $DownloadRoot "v1.2\ocr\tesseract-ocr-w64-setup-5.4.0.20240606.exe"
+Get-VerifiedFile "https://digi.bib.uni-mannheim.de/tesseract/tesseract-ocr-w64-setup-5.4.0.20240606.exe" $TesseractArchive "c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9"
+if ($Force -or -not (Test-Path -LiteralPath (Join-Path $OcrDestination "tesseract.exe"))) {
+  $SevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+  if (-not $SevenZip) { $SevenZip = Get-Item "C:\Program Files\7-Zip\7z.exe" -ErrorAction SilentlyContinue }
+  if (-not $SevenZip) { throw "7-Zip is required to extract the redistributable Tesseract runtime" }
+  $SevenZipExe = if ($SevenZip -is [System.IO.FileInfo]) { $SevenZip.FullName } else { $SevenZip.Source }
+  $OcrExtract = Join-Path $DownloadRoot "v1.2\ocr\extracted"
+  New-Item -ItemType Directory -Force -Path $OcrExtract,$OcrDestination | Out-Null
+  & $SevenZipExe x $TesseractArchive "-o$OcrExtract" -y | Out-Null
+  if ($LASTEXITCODE -notin @(0,1)) { throw "Unable to extract the verified Tesseract runtime" }
+  Copy-Item -LiteralPath (Join-Path $OcrExtract "tesseract.exe") -Destination $OcrDestination -Force
+  Copy-Item -Path (Join-Path $OcrExtract "*.dll") -Destination $OcrDestination -Force
+  New-Item -ItemType Directory -Force -Path (Join-Path $OcrDestination "tessdata") | Out-Null
+  Copy-Item -LiteralPath (Join-Path $OcrExtract "tessdata\eng.traineddata") -Destination (Join-Path $OcrDestination "tessdata") -Force
+  Copy-Item -LiteralPath (Join-Path $OcrExtract "tessdata\pdf.ttf") -Destination (Join-Path $OcrDestination "tessdata") -Force
+  Copy-Item -LiteralPath (Join-Path $OcrExtract "tessdata\configs") -Destination (Join-Path $OcrDestination "tessdata") -Recurse -Force
+}
+Get-VerifiedFile "https://github.com/tesseract-ocr/tessdata_fast/raw/main/chi_tra.traineddata" (Join-Path $OcrDestination "tessdata\chi_tra.traineddata") "529c5b5797d64b126065cd55f2bb4c7fd7b15790798091b1ff259941a829330b"
+Get-VerifiedFile "https://github.com/tesseract-ocr/tessdata_fast/raw/main/jpn.traineddata" (Join-Path $OcrDestination "tessdata\jpn.traineddata") "1f5de9236d2e85f5fdf4b3c500f2d4926f8d9449f28f5394472d9e8d83b91b4d"
+
 $VersionChecks = [ordered]@{
   "yt-dlp" = (& (Join-Path $DownloaderDestination "yt-dlp.exe") --version | Select-Object -First 1)
   "Deno" = (& (Join-Path $DownloaderDestination "deno.exe") --version | Select-Object -First 1)
   "qpdf" = (& (Join-Path $QpdfDestination "qpdf.exe") --version | Select-Object -First 1)
   "PDFium" = if (Test-Path -LiteralPath (Join-Path $PdfiumDestination "pdfium.dll")) { "chromium/7881" } else { "missing" }
+  "Tesseract OCR" = (& (Join-Path $OcrDestination "tesseract.exe") --version | Select-Object -First 1)
 }
 Write-Output "Bundled tools are ready in $ToolRoot"
 $VersionChecks.GetEnumerator() | Format-Table -AutoSize

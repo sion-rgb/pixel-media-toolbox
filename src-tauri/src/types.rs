@@ -100,13 +100,18 @@ pub struct AppSettings {
     pub assistant_enabled: bool,
     pub assistant_animations: bool,
     pub download_notice_dismissed: bool,
+    pub font_size: f64,
+    pub animations: bool,
+    pub sfx_volume: f64,
+    pub assistant_sounds: bool,
+    pub assistant_display: String,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             output_folder: String::new(),
-            language: "English".into(),
+            language: "zh-TW".into(),
             theme: "pixel-dark".into(),
             ui_sounds: true,
             bgm: false,
@@ -125,6 +130,11 @@ impl Default for AppSettings {
             assistant_enabled: true,
             assistant_animations: true,
             download_notice_dismissed: false,
+            font_size: 1.0,
+            animations: true,
+            sfx_volume: 0.35,
+            assistant_sounds: true,
+            assistant_display: "docked".into(),
         }
     }
 }
@@ -188,6 +198,17 @@ pub struct PdfInfo {
     pub size: u64,
     pub encrypted: bool,
     pub password_required: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateItem {
+    pub path: String,
+    pub size: u64,
+    pub exact_hash: String,
+    pub perceptual_hash: Option<String>,
+    pub group: usize,
+    pub similarity: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

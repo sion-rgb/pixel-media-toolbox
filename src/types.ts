@@ -1,4 +1,5 @@
-export type NavId = "home" | "download" | "video" | "image" | "audio" | "pdf" | "subtitle" | "design" | "web" | "recent" | "settings" | "about";
+export type Locale = "zh-TW" | "en" | "ja";
+export type NavId = "home" | "download" | "video" | "image" | "audio" | "document" | "subtitle" | "design" | "web" | "workflow" | "recent" | "settings" | "about";
 
 export interface ToolDefinition {
   id: string;
@@ -32,15 +33,27 @@ export interface AppSettings {
   assistantEnabled: boolean;
   assistantAnimations: boolean;
   downloadNoticeDismissed: boolean;
+  fontSize: number;
+  animations: boolean;
+  sfxVolume: number;
+  assistantSounds: boolean;
+  assistantDisplay: "docked" | "collapsed" | "hidden";
 }
 
 export const defaultSettings: AppSettings = {
-  outputFolder: "", language: "English", theme: "pixel-dark", uiSounds: true, bgm: false,
+  outputFolder: "", language: "zh-TW", theme: "pixel-dark", uiSounds: true, bgm: false,
   bgmTrack: "pixel-office", volume: 0.25, hardwareAcceleration: "auto", advancedMode: false,
   reducedMotion: false, uiScale: 1, ffmpegPath: "", ffprobePath: "", exiftoolPath: "",
   ytDlpPath: "", qpdfPath: "", pdfiumPath: "", assistantEnabled: true, assistantAnimations: true,
   downloadNoticeDismissed: false,
+  fontSize: 1, animations: true, sfxVolume: 0.35, assistantSounds: true, assistantDisplay: "docked",
 };
+
+export interface RecipeStep { id: string; action: string; label: string; options: Record<string, string | number | boolean>; }
+export interface Recipe { id: string; name: string; description?: string; builtIn?: boolean; steps: RecipeStep[]; }
+export interface WatchFolderRule { id: string; folder: string; recipeId: string; enabled: boolean; processed: string[]; }
+export interface DuplicateItem { path: string; size: number; exactHash: string; perceptualHash?: string; group: number; similarity: "exact" | "visual"; }
+export interface SubtitleQcIssue { kind: string; cue: number; message: string; severity: "warning" | "error"; }
 
 export interface JobResult {
   jobId: string; output: string; originalBytes: number; resultBytes: number; durationMs: number; details: string;

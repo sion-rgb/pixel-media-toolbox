@@ -1,57 +1,32 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { openPath } from "@tauri-apps/plugin-opener";
 import type { AppSettings, NavId, QueueJob } from "../types";
+import { t } from "../i18n";
 
-type PixieState = "idle" | "hello" | "thinking" | "processing" | "success" | "error" | "drag-file" | "download" | "pdf" | "sleep";
-
-const messages: Record<PixieState, string[]> = {
-  idle: ["Ready when you are. Drop a file or choose a tool.", "Your originals stay untouched. I like that rule.", "All quiet in the pixel workshop."],
-  hello: ["Hi, I’m PIXIE. I’ll keep an eye on your local jobs."],
-  thinking: ["Checking the details before anything starts…", "One moment — reading the source safely."],
-  processing: ["Crunching pixels locally. The queue has the real progress.", "Working through this one step at a time."],
-  success: ["Done! Your new file is ready.", "Success. The original is still exactly where you left it."],
-  error: ["That job needs attention. Open DETAILS for the exact cause.", "Something stopped safely — the queue has a useful error message."],
-  "drag-file": ["File received. Choose a tool when you’re ready.", "Nice drop. I’ll leave the important choices to you."],
-  download: ["Public links only — choose exactly which item to save.", "I won’t help bypass DRM, logins, or private access."],
-  pdf: ["PDF mode ready. Thumbnails load only as you need them.", "Known password? I can open it. Password cracking? Never."],
-  sleep: ["Zzz… move the mouse when the next job arrives."],
-};
-
+type PixieState = "idle"|"hello"|"drag-file"|"thinking"|"processing"|"success"|"error"|"video"|"image"|"audio"|"pdf"|"pptx"|"html"|"ocr"|"subtitle"|"download"|"workflow"|"sleep";
+function actionState(action: string): PixieState {
+  if (action.includes("ocr")) return "ocr"; if (action.includes("pptx")) return "pptx"; if (action.includes("html")) return "html";
+  if (action.startsWith("pdf.")) return "pdf"; if (action.startsWith("video.")) return "video"; if (action.startsWith("image.")) return "image";
+  if (action.startsWith("audio.")) return "audio"; if (action.startsWith("subtitle.")) return "subtitle"; if (action.startsWith("download.")) return "download"; if (action.startsWith("workflow.")) return "workflow"; return "processing";
+}
 function contextualState(active: NavId, files: string[], jobs: QueueJob[]): PixieState {
-  const running = [...jobs].reverse().find((job) => job.status === "processing");
-  if (running?.action.startsWith("download.")) return "download";
-  if (running?.action.startsWith("pdf.")) return "pdf";
-  if (running) return "processing";
-  if (active === "download") return "download";
-  if (active === "pdf") return "pdf";
-  if (active === "web") return "thinking";
-  if (files.length) return "drag-file";
-  return "idle";
+  const running = [...jobs].reverse().find((job) => job.status === "processing"); if (running) return actionState(running.action);
+  if (active === "document") return "pdf"; if (["video","image","audio","subtitle","download","workflow"].includes(active)) return active as PixieState;
+  if (active === "web") return "thinking"; if (files.length) return "drag-file"; return "idle";
 }
 
-export function Assistant({ active, files, jobs, settings, onSettings }: { active: NavId; files: string[]; jobs: QueueJob[]; settings: AppSettings; onSettings: (settings: AppSettings) => void }) {
-  const [collapsed, setCollapsed] = useState(false); const [hello, setHello] = useState(true); const [sleeping, setSleeping] = useState(false);
-  const [feedback, setFeedback] = useState<PixieState>(); const [messageIndex, setMessageIndex] = useState(0); const previous = useRef("");
-  useEffect(() => { const timer = window.setTimeout(() => setHello(false), 5500); return () => window.clearTimeout(timer); }, []);
-  useEffect(() => {
-    const signature = jobs.map((job) => `${job.id}:${job.status}`).join("|");
-    if (previous.current && signature !== previous.current) {
-      const latest = [...jobs].reverse().find((job) => job.status === "done" || job.status === "error");
-      if (latest) { setFeedback(latest.status === "done" ? "success" : "error"); const timer = window.setTimeout(() => setFeedback(undefined), 6500); previous.current = signature; return () => window.clearTimeout(timer); }
-    }
-    previous.current = signature;
-  }, [jobs]);
-  useEffect(() => {
-    let timer = window.setTimeout(() => setSleeping(true), 90_000);
-    const wake = () => { setSleeping(false); window.clearTimeout(timer); timer = window.setTimeout(() => setSleeping(true), 90_000); };
-    window.addEventListener("pointerdown", wake); window.addEventListener("keydown", wake);
-    return () => { window.clearTimeout(timer); window.removeEventListener("pointerdown", wake); window.removeEventListener("keydown", wake); };
-  }, []);
-  const state = hello ? "hello" : feedback || (sleeping && !jobs.some((job) => job.status === "processing") ? "sleep" : contextualState(active, files, jobs));
-  const copy = useMemo(() => messages[state][messageIndex % messages[state].length], [state, messageIndex]);
-  if (!settings.assistantEnabled) return null;
-  const animate = settings.assistantAnimations && !settings.reducedMotion;
-  return <aside className={`pixie-assistant ${collapsed ? "collapsed" : ""} ${animate ? "animated" : "still"}`} aria-label={`PIXIE assistant: ${state}`}>
-    {!collapsed && <div className="pixie-bubble" onClick={() => setMessageIndex((index) => index + 1)}><header><strong>PIXIE</strong><span>{state.replace("-", " ").toUpperCase()}</span></header><p>{copy}</p><small>FIXED LOCAL MESSAGES · NO AI CHAT</small></div>}
-    <div className="pixie-character"><img src={`/assistant/pixie-${state}.png`} alt={`PIXIE is ${state.replace("-", " ")}`} /><div className="pixie-controls"><button aria-label={collapsed ? "Expand PIXIE" : "Collapse PIXIE"} onClick={() => setCollapsed((value) => !value)}>{collapsed ? "+" : "−"}</button><button aria-label="Hide PIXIE" onClick={() => onSettings({ ...settings, assistantEnabled: false })}>×</button></div></div>
+export function Assistant({ active, files, jobs, settings, onSettings, onNavigate }: { active: NavId; files: string[]; jobs: QueueJob[]; settings: AppSettings; onSettings: (settings: AppSettings) => void; onNavigate: (id: NavId) => void }) {
+  const [hello, setHello] = useState(true); const [sleeping, setSleeping] = useState(false); const [feedback, setFeedback] = useState<PixieState>(); const [menu, setMenu] = useState(false); const previous = useRef("");
+  useEffect(() => { const timer = window.setTimeout(() => setHello(false), 4200); return () => clearTimeout(timer); }, []);
+  useEffect(() => { const signature = jobs.map((job) => `${job.id}:${job.status}`).join("|"); if (previous.current && signature !== previous.current) { const latest = [...jobs].reverse().find((job) => job.status === "done" || job.status === "error"); if (latest) { setFeedback(latest.status === "done" ? "success" : "error"); const timer = window.setTimeout(() => setFeedback(undefined), 5200); previous.current = signature; return () => clearTimeout(timer); } } previous.current = signature; }, [jobs]);
+  useEffect(() => { let timer = window.setTimeout(() => setSleeping(true), 90000); const wake = () => { setSleeping(false); clearTimeout(timer); timer = window.setTimeout(() => setSleeping(true),90000); }; addEventListener("pointerdown",wake); addEventListener("keydown",wake); return () => { clearTimeout(timer); removeEventListener("pointerdown",wake); removeEventListener("keydown",wake); }; }, []);
+  if (!settings.assistantEnabled || settings.assistantDisplay === "hidden") return null;
+  const collapsed = settings.assistantDisplay === "collapsed"; const state = hello ? "hello" : feedback || (sleeping && !jobs.some((job) => job.status === "processing") ? "sleep" : contextualState(active,files,jobs)); const animate = settings.assistantAnimations && settings.animations && !settings.reducedMotion;
+  const patchDisplay = (assistantDisplay: AppSettings["assistantDisplay"]) => onSettings({ ...settings, assistantDisplay });
+  return <aside className={`pixie-assistant ${collapsed ? "collapsed" : "docked"} ${animate ? "animated" : "still"}`} aria-label={`PIXIE: ${state}`}>
+    {!collapsed && <div className="pixie-square" onClick={() => setMenu((value) => !value)}><img src={`/assistant/pixie-${state}.png`} alt={`PIXIE ${state}`} /><span className={`status-badge ${feedback === "error" ? "bad" : ""}`}>{feedback === "error" ? t(settings.language,"common.failed") : jobs.some((job) => job.status === "processing") ? t(settings.language,"common.processing") : feedback === "success" ? t(settings.language,"common.complete") : t(settings.language,"common.ready")}</span><div className="pixie-controls"><button onClick={(event) => { event.stopPropagation(); patchDisplay("collapsed"); }}>−</button><button onClick={(event) => { event.stopPropagation(); patchDisplay("hidden"); }}>×</button></div></div>}
+    {!collapsed && <div className="pixie-bubble"><header><strong>PIXIE</strong><span>{state.replace("-"," ").toUpperCase()}</span></header><p>{t(settings.language,`pixie.${state}`)}</p><small>{t(settings.language,"pixie.local")}</small></div>}
+    {collapsed && <button className="pixie-mini" onClick={() => patchDisplay("docked")}><img src="/assistant/pixie-minimized.png" alt="PIXIE" /><span>+</span></button>}
+    {menu && !collapsed && <div className="pixie-menu"><button onClick={() => settings.outputFolder && openPath(settings.outputFolder)}>{t(settings.language,"pixie.openOutput")}</button><button onClick={() => onNavigate("recent")}>{t(settings.language,"pixie.recent")}</button><button onClick={() => patchDisplay("hidden")}>{t(settings.language,"pixie.hide")}</button></div>}
   </aside>;
 }

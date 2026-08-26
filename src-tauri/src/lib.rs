@@ -1,5 +1,7 @@
 mod design;
+mod document;
 mod download;
+mod duplicates;
 mod media;
 mod paths;
 mod pdf_tools;
@@ -45,6 +47,10 @@ pub fn run() {
             storage::get_history,
             storage::clear_history,
             web_tools::scan_website,
+            duplicates::analyze_duplicates,
+            duplicates::move_duplicate,
+            duplicates::delete_duplicate,
+            duplicates::list_watch_files,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pixel Media Toolbox");

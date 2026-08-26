@@ -1,4 +1,5 @@
 use crate::design;
+use crate::document;
 use crate::download;
 use crate::paths::{ensure_output, managed_tool_path, tool_path};
 use crate::pdf_tools;
@@ -364,7 +365,176 @@ fn build_resize_filter(req: &JobRequest) -> String {
     }
 }
 
+fn prepare_photo_video(req: &JobRequest) -> Result<PreparedJob, String> {
+    let image_count = opt_u64(req, "imageCount", req.inputs.len() as u64) as usize;
+    if image_count < 1 || image_count > req.inputs.len() {
+        return Err("Photo Video needs at least one image".into());
+    }
+    let output = ensure_output(Path::new(
+        req.output.as_ref().ok_or("No output path was provided")?,
+    ))?;
+    let duration = opt_f64(req, "slideDuration", 3.0).clamp(0.3, 60.0);
+    let transition_duration = opt_f64(req, "transitionDuration", 0.5).clamp(0.1, duration / 2.0);
+    let (width, height) = opt_str(req, "size", "1920x1080")
+        .split_once('x')
+        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+        .unwrap_or((1920, 1080));
+    let mut args: Vec<OsString> = vec!["-hide_banner".into(), "-y".into()];
+    for image in req.inputs.iter().take(image_count) {
+        push(
+            &mut args,
+            &["-loop", "1", "-t", &duration.to_string(), "-i"],
+        );
+        args.push(image.into());
+    }
+    for audio in req.inputs.iter().skip(image_count) {
+        push(&mut args, &["-i"]);
+        args.push(audio.into());
+    }
+    let fit = opt_str(req, "fit", "fit");
+    let requested_motion = opt_str(req, "kenBurns", "none");
+    let motion = if requested_motion == "none" && opt_str(req, "transition", "fade") == "slow-zoom"
+    {
+        "zoom-in"
+    } else {
+        requested_motion
+    };
+    let mut filters = String::new();
+    for i in 0..image_count {
+        let base = if fit == "fill" {
+            format!(
+                "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+            )
+        } else if fit == "blur" {
+            format!(
+                "split[fg{i}][bg{i}];[bg{i}]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=24[bb{i}];[fg{i}]scale={width}:{height}:force_original_aspect_ratio=decrease[ff{i}];[bb{i}][ff{i}]overlay=(W-w)/2:(H-h)/2"
+            )
+        } else {
+            format!(
+                "scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"
+            )
+        };
+        let zoom = match motion {
+            "zoom-in" => format!(
+                ",zoompan=z='min(zoom+0.00045,1.09)':d={}:s={}x{}:fps=30",
+                (duration * 30.0).round(),
+                width,
+                height
+            ),
+            "zoom-out" => format!(
+                ",zoompan=z='if(eq(on,1),1.09,max(1.0,zoom-0.00045))':d={}:s={}x{}:fps=30",
+                (duration * 30.0).round(),
+                width,
+                height
+            ),
+            "pan-left" => format!(
+                ",zoompan=z=1.08:x='(iw-iw/zoom)*(1-on/{})':y='(ih-ih/zoom)/2':d={}:s={}x{}:fps=30",
+                (duration * 30.0).round(),
+                (duration * 30.0).round(),
+                width,
+                height
+            ),
+            "pan-right" => format!(
+                ",zoompan=z=1.08:x='(iw-iw/zoom)*on/{}':y='(ih-ih/zoom)/2':d={}:s={}x{}:fps=30",
+                (duration * 30.0).round(),
+                (duration * 30.0).round(),
+                width,
+                height
+            ),
+            "random" if i % 2 == 0 => format!(
+                ",zoompan=z='min(zoom+0.00035,1.07)':d={}:s={}x{}:fps=30",
+                (duration * 30.0).round(),
+                width,
+                height
+            ),
+            "random" => format!(
+                ",zoompan=z=1.07:x='(iw-iw/zoom)*on/{}':y='(ih-ih/zoom)/2':d={}:s={}x{}:fps=30",
+                (duration * 30.0).round(),
+                (duration * 30.0).round(),
+                width,
+                height
+            ),
+            _ => String::new(),
+        };
+        filters.push_str(&format!(
+            "[{i}:v]{base}{zoom},setsar=1,fps=30,format=yuv420p[v{i}];"
+        ));
+    }
+    let transition = match opt_str(req, "transition", "fade") {
+        "slide" => "slideright",
+        "dissolve" => "dissolve",
+        "crossfade" => "fade",
+        "slow-zoom" => "fade",
+        "none" => "none",
+        _ => "fade",
+    };
+    if image_count == 1 {
+        filters.push_str("[v0]null[vout];");
+    } else if transition == "none" {
+        for i in 0..image_count {
+            filters.push_str(&format!("[v{i}]"));
+        }
+        filters.push_str(&format!("concat=n={image_count}:v=1:a=0[vout];"));
+    } else {
+        let mut previous = "v0".to_string();
+        for i in 1..image_count {
+            let label = format!("vx{i}");
+            let offset = i as f64 * duration - i as f64 * transition_duration;
+            filters.push_str(&format!("[{previous}][v{i}]xfade=transition={transition}:duration={transition_duration}:offset={offset}[{label}];"));
+            previous = label;
+        }
+        filters.push_str(&format!("[{previous}]null[vout];"));
+    }
+    let audio_count = req.inputs.len() - image_count;
+    if audio_count > 0 {
+        for i in image_count..req.inputs.len() {
+            filters.push_str(&format!("[{i}:a]"));
+        }
+        filters.push_str(&format!("concat=n={audio_count}:v=0:a=1[aout];"));
+    }
+    if filters.ends_with(';') {
+        filters.pop();
+    }
+    push(&mut args, &["-filter_complex", &filters, "-map", "[vout]"]);
+    if audio_count > 0 {
+        push(&mut args, &["-map", "[aout]", "-shortest"]);
+    }
+    push(
+        &mut args,
+        &[
+            "-c:v",
+            "libx264",
+            "-crf",
+            quality_crf(opt_str(req, "quality", "balanced")),
+            "-preset",
+            "medium",
+            "-pix_fmt",
+            "yuv420p",
+            "-r",
+            "30",
+        ],
+    );
+    if audio_count > 0 {
+        push(&mut args, &["-c:a", "aac", "-b:a", "192k"]);
+    }
+    push(
+        &mut args,
+        &["-movflags", "+faststart", "-progress", "pipe:1", "-nostats"],
+    );
+    args.push(output.as_os_str().into());
+    Ok(PreparedJob {
+        args,
+        output,
+        duration: image_count as f64 * duration,
+        hardware_encoder: None,
+        cleanup: None,
+    })
+}
+
 fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, String> {
+    if req.action == "video.photo_video" {
+        return prepare_photo_video(req);
+    }
     if req.inputs.is_empty() {
         return Err("No input files selected".into());
     }
@@ -446,6 +616,27 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
         }
         push(&mut args, &["-i"]);
         args.push(OsString::from(&req.inputs[0]));
+        if req.action == "video.quick_edit" {
+            let operation = opt_str(req, "operation", "trim");
+            let extra = if operation == "replace-audio" {
+                "audioPath"
+            } else if operation == "watermark" {
+                "watermarkPath"
+            } else {
+                ""
+            };
+            if !extra.is_empty() {
+                if let Some(path) = req
+                    .options
+                    .get(extra)
+                    .and_then(Value::as_str)
+                    .filter(|p| !p.is_empty())
+                {
+                    push(&mut args, &["-i"]);
+                    args.push(path.into());
+                }
+            }
+        }
     }
 
     let action = req.action.as_str();
@@ -558,6 +749,119 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
                     "+faststart",
                 ],
             );
+        }
+        "video.quick_edit" | "subtitle.burn" => {
+            let operation = if action == "subtitle.burn" {
+                "burn-subtitle"
+            } else {
+                opt_str(req, "operation", "trim")
+            };
+            let mut video_filter = String::new();
+            let mut audio_filter = String::new();
+            match operation {
+                "trim" => push(
+                    &mut args,
+                    &[
+                        "-ss",
+                        &opt_f64(req, "start", 0.0).max(0.0).to_string(),
+                        "-to",
+                        &opt_f64(req, "end", duration).max(0.1).to_string(),
+                    ],
+                ),
+                "crop" => {
+                    video_filter = format!(
+                        "crop={}:{}:{}:{}",
+                        opt_u64(req, "cropWidth", 1280),
+                        opt_u64(req, "cropHeight", 720),
+                        opt_u64(req, "cropX", 0),
+                        opt_u64(req, "cropY", 0)
+                    )
+                }
+                "rotate-left" => video_filter = "transpose=2".into(),
+                "rotate-right" => video_filter = "transpose=1".into(),
+                "flip-horizontal" => video_filter = "hflip".into(),
+                "flip-vertical" => video_filter = "vflip".into(),
+                "remove-audio" => push(&mut args, &["-an"]),
+                "replace-audio" => {
+                    push(&mut args, &["-map", "0:v:0", "-map", "1:a:0", "-shortest"])
+                }
+                "speed" => {
+                    let speed = opt_f64(req, "speed", 1.0).clamp(0.25, 4.0);
+                    video_filter = format!("setpts={}/PTS", 1.0 / speed);
+                    audio_filter = format!("atempo={speed}");
+                }
+                "fade" => {
+                    let fade = opt_f64(req, "fadeDuration", 1.0).clamp(0.1, 10.0);
+                    video_filter = format!(
+                        "fade=t=in:st=0:d={fade},fade=t=out:st={}:d={fade}",
+                        (duration - fade).max(0.0)
+                    );
+                    audio_filter = format!(
+                        "afade=t=in:st=0:d={fade},afade=t=out:st={}:d={fade}",
+                        (duration - fade).max(0.0)
+                    );
+                }
+                "watermark" => {
+                    push(
+                        &mut args,
+                        &[
+                            "-filter_complex",
+                            "[1:v]scale=iw*0.18:-1[wm];[0:v][wm]overlay=W-w-24:H-h-24[v]",
+                            "-map",
+                            "[v]",
+                            "-map",
+                            "0:a?",
+                        ],
+                    );
+                }
+                "burn-subtitle" => {
+                    let path = if action == "subtitle.burn" {
+                        req.inputs.get(1).map(String::as_str).unwrap_or("")
+                    } else {
+                        opt_str(req, "subtitlePath", "")
+                    };
+                    let escaped = path
+                        .replace('\\', "/")
+                        .replace(':', "\\:")
+                        .replace('\'', "\\'");
+                    video_filter = format!("subtitles='{escaped}'");
+                }
+                "gif" => {
+                    video_filter = "fps=12,scale=960:-2:flags=lanczos".into();
+                    push(&mut args, &["-loop", "0"]);
+                }
+                "animated-webp" => {
+                    video_filter = "fps=15,scale=1280:-2:flags=lanczos".into();
+                    push(&mut args, &["-c:v", "libwebp_anim", "-loop", "0", "-an"]);
+                }
+                "thumbnail" => {
+                    push(
+                        &mut args,
+                        &["-ss", opt_str(req, "timestamp", "0"), "-frames:v", "1"],
+                    );
+                }
+                "contact-sheet" => {
+                    video_filter = "fps=1/10,scale=320:-1,tile=4x3".into();
+                    push(&mut args, &["-frames:v", "1"]);
+                }
+                _ => {}
+            }
+            if !video_filter.is_empty() {
+                push(&mut args, &["-vf", &video_filter]);
+            }
+            if !audio_filter.is_empty() {
+                push(&mut args, &["-af", &audio_filter]);
+            }
+            if !matches!(
+                operation,
+                "gif" | "animated-webp" | "thumbnail" | "contact-sheet"
+            ) {
+                push(&mut args, &["-c:v", "libx264", "-crf", "22"]);
+                if operation != "remove-audio" {
+                    push(&mut args, &["-c:a", "aac", "-b:a", "160k"]);
+                }
+                push(&mut args, &["-movflags", "+faststart"]);
+            }
         }
         "video.extract_audio" | "audio.extract" => {
             let ext = output
@@ -887,7 +1191,7 @@ async fn run_ffmpeg(
 }
 
 fn process_special(app: &AppHandle, req: &JobRequest) -> Result<Option<JobResult>, String> {
-    if req.action.starts_with("subtitle.") {
+    if req.action.starts_with("subtitle.") && req.action != "subtitle.burn" {
         return subtitles::process(req).map(Some);
     }
     let started = Instant::now();
@@ -903,7 +1207,7 @@ fn process_special(app: &AppHandle, req: &JobRequest) -> Result<Option<JobResult
             design::safe_area_guide(opt_str(req, "preset", "tiktok"), &output)?;
             "Exported safe-area guide from config preset".to_string()
         }
-        "image.metadata" => {
+        "image.metadata" | "image.privacy_clean" => {
             std::fs::copy(input, &output)
                 .map_err(|e| format!("Unable to create safe output copy: {e}"))?;
             let exif = tool_path(
@@ -911,7 +1215,15 @@ fn process_special(app: &AppHandle, req: &JobRequest) -> Result<Option<JobResult
                 opt_str(req, "exiftoolPath", ""),
                 "exiftool/exiftool.exe",
             )?;
-            let operation = opt_str(req, "metadataAction", "removeGps");
+            let operation = opt_str(
+                req,
+                "metadataAction",
+                if req.action == "image.privacy_clean" {
+                    "removeAll"
+                } else {
+                    "removeGps"
+                },
+            );
             let mut cmd = std::process::Command::new(exif);
             cmd.args(["-overwrite_original", "-charset", "filename=UTF8"]);
             match operation {
@@ -992,6 +1304,9 @@ pub async fn process_media_job(
     let result = async {
         if request.action.starts_with("download.") {
             return download::process_download(&app, &request, token.clone()).await;
+        }
+        if request.action.starts_with("document.") {
+            return document::process(&app, &request, token.clone()).await;
         }
         if request.action.starts_with("pdf.") {
             return pdf_tools::process_pdf(&app, &request, token.clone()).await;
@@ -1116,5 +1431,40 @@ mod tests {
         let filter = build_resize_filter(&req);
         assert!(filter.contains("force_original_aspect_ratio=decrease"));
         assert!(filter.contains("pad="));
+    }
+    #[test]
+    fn photo_video_builds_transition_and_motion_graph() {
+        let dir = tempfile::tempdir().unwrap();
+        let req = JobRequest {
+            job_id: "photo-video".into(),
+            action: "video.photo_video".into(),
+            inputs: vec!["one.png".into(), "two.png".into(), "music.wav".into()],
+            output: Some(
+                dir.path()
+                    .join("creator.mp4")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            options: json!({
+                "imageCount": 2,
+                "size": "1080x1920",
+                "fit": "blur",
+                "transition": "dissolve",
+                "kenBurns": "pan-right",
+                "slideDuration": 2.5,
+                "transitionDuration": 0.4
+            }),
+        };
+        let prepared = prepare_photo_video(&req).unwrap();
+        let args = prepared
+            .args
+            .iter()
+            .map(|value| value.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(args.contains("boxblur=24"));
+        assert!(args.contains("zoompan=z=1.08"));
+        assert!(args.contains("xfade=transition=dissolve"));
+        assert!(args.contains("concat=n=1:v=0:a=1[aout]"));
     }
 }

@@ -1,5 +1,5 @@
 param(
-  [string]$Version = "1.1.0",
+  [string]$Version = "1.2.0",
   [string]$OutputDirectory = ""
 )
 
@@ -46,7 +46,7 @@ Copy-Item -LiteralPath (Join-Path $project "THIRD_PARTY_LICENSES.md") -Destinati
 $portableReadme = @"
 # Pixel Media Toolbox Portable $Version
 
-Run ``Pixel Media Toolbox.exe`` directly. Keep the ``resources`` folder beside the executable; it contains the offline FFmpeg, FFprobe, ExifTool, yt-dlp, Deno, qpdf and PDFium runtimes.
+Run ``Pixel Media Toolbox.exe`` directly. Keep the ``resources`` folder beside the executable; it contains the offline FFmpeg, FFprobe, ExifTool, yt-dlp, Deno, qpdf, PDFium and Tesseract OCR runtimes.
 
 The portable build stores normal per-user settings, preview cache and job history in the Windows application-data directories. It never overwrites source media by default.
 

@@ -28,7 +28,7 @@ fn option<'a>(request: &'a JobRequest, key: &str, fallback: &'a str) -> &'a str 
         .unwrap_or(fallback)
 }
 
-fn resolve_qpdf(
+pub(crate) fn resolve_qpdf(
     app: &AppHandle,
     request: Option<&JobRequest>,
     custom: &str,
@@ -39,7 +39,7 @@ fn resolve_qpdf(
     tool_path(app, configured, "pdf/qpdf/qpdf.exe")
 }
 
-fn resolve_pdfium(
+pub(crate) fn resolve_pdfium(
     app: &AppHandle,
     request: Option<&JobRequest>,
     custom: &str,
@@ -170,7 +170,7 @@ pub async fn inspect_pdf(
 
 static PDFIUM_ENGINE: OnceCell<Result<Mutex<Pdfium>, String>> = OnceCell::new();
 
-fn with_pdfium<T>(
+pub(crate) fn with_pdfium<T>(
     path: &Path,
     operation: impl FnOnce(&Pdfium) -> Result<T, String>,
 ) -> Result<T, String> {

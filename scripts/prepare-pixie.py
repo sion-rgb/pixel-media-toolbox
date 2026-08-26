@@ -6,19 +6,29 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "public" / "assistant" / "pixie-sprite-sheet.png"
+SOURCE = ROOT / "public" / "assistant" / "pixie-sprite-sheet-v1.2.png"
 OUTPUT = ROOT / "public" / "assistant"
 STATES = (
     "idle",
     "hello",
+    "drag-file",
     "thinking",
     "processing",
     "success",
     "error",
-    "drag-file",
-    "download",
+    "video",
+    "image",
+    "audio",
     "pdf",
+    "pptx",
+    "html",
+    "ocr",
+    "subtitle",
+    "download",
+    "workflow",
     "sleep",
+    "minimized",
+    "neutral",
 )
 
 
@@ -64,17 +74,20 @@ def remove_connected_background(image: Image.Image) -> Image.Image:
 
 
 def main() -> None:
-    sheet = remove_connected_background(Image.open(SOURCE))
-    transparent = OUTPUT / "pixie-sheet.png"
-    sheet.save(transparent, optimize=True)
+    source = Image.open(SOURCE)
+    sheet = source.convert("RGBA") if "A" in source.getbands() else remove_connected_background(source)
+    sheet.save(OUTPUT / "pixie-sheet-v1.2.png", optimize=True)
 
     width, height = sheet.size
     x_edges = [round(width * column / 5) for column in range(6)]
-    y_edges = [0, height // 2, height]
+    y_edges = [round(height * row / 4) for row in range(5)]
     for index, state in enumerate(STATES):
         row, column = divmod(index, 5)
         sprite = sheet.crop((x_edges[column], y_edges[row], x_edges[column + 1], y_edges[row + 1]))
-        sprite.save(OUTPUT / f"pixie-{state}.png", optimize=True)
+        side = max(sprite.size)
+        square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        square.alpha_composite(sprite, ((side - sprite.width) // 2, side - sprite.height))
+        square.save(OUTPUT / f"pixie-{state}.png", optimize=True)
 
     alpha = sheet.getchannel("A")
     alpha_min, alpha_max = alpha.getextrema()

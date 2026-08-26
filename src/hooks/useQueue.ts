@@ -4,7 +4,7 @@ import { addHistory, cancelJob, runJob, suggestNamedOutput, suggestOutput } from
 import type { AppSettings, QueueJob } from "../types";
 import { extensionOf } from "../utils/format";
 
-export interface EnqueueSpec { action: string; title: string; inputs: string[]; options: Record<string, unknown>; suffix: string; extension?: string; group?: boolean; outputTitle?: string; }
+export interface EnqueueSpec { action: string; title: string; inputs: string[]; options: Record<string, unknown>; suffix: string; extension?: string; group?: boolean; outputTitle?: string; explicitOutput?: string; }
 
 export function updateJob(jobs: QueueJob[], id: string, patch: Partial<QueueJob>): QueueJob[] { return jobs.map((job) => job.id === id ? { ...job, ...patch } : job); }
 
@@ -24,10 +24,11 @@ export function useQueue(settings: AppSettings, onComplete: (success: boolean) =
     const batches = spec.group ? [spec.inputs] : spec.inputs.map((input) => [input]); const additions: QueueJob[] = [];
     for (const inputs of batches) {
       const input = inputs[0]; const extension = spec.extension || extensionOf(input) || "bin";
-      const output = spec.outputTitle ? await suggestNamedOutput(spec.outputTitle, spec.suffix, extension, settings.outputFolder) : await suggestOutput(input, spec.suffix, extension, settings.outputFolder);
+      const output = spec.explicitOutput || (spec.outputTitle ? await suggestNamedOutput(spec.outputTitle, spec.suffix, extension, settings.outputFolder) : await suggestOutput(input, spec.suffix, extension, settings.outputFolder));
       additions.push({ id: crypto.randomUUID(), action: spec.action, title: spec.title, inputs, output, options: { ...spec.options, ffmpegPath: settings.ffmpegPath, ffprobePath: settings.ffprobePath, exiftoolPath: settings.exiftoolPath, ytDlpPath: settings.ytDlpPath, qpdfPath: settings.qpdfPath, pdfiumPath: settings.pdfiumPath, hardwareEncoder: settings.hardwareAcceleration }, status: "waiting", progress: 0 });
     }
     setJobs((current) => [...current, ...additions]);
+    return additions;
   }, [settings]);
 
   const executeNext = useCallback(async () => {

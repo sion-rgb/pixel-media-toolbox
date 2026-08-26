@@ -4,6 +4,7 @@ dist/
 src-tauri/target/
 src-tauri/gen/schemas/
 .tool-downloads/
+.tools-cache/
 
 # Build-time tools are fetched by scripts/fetch-tools.ps1. They are bundled in
 # release installers but exceed normal GitHub source-file limits.

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { AppSettings, DownloadInfo, DownloaderUpdateStatus, HistoryItem, JobResult, MediaInfo, PaletteColor, PdfInfo, ToolStatus, WebScanResult } from "../types";
+import type { AppSettings, DownloadInfo, DownloaderUpdateStatus, DuplicateItem, HistoryItem, JobResult, MediaInfo, PaletteColor, PdfInfo, ToolStatus, WebScanResult } from "../types";
 
 export async function chooseFiles(multiple = true): Promise<string[]> {
   const selected = await open({ multiple, directory: false });
@@ -43,3 +43,7 @@ export const saveSettings = (settings: AppSettings) => invoke<void>("save_settin
 export const getHistory = () => invoke<HistoryItem[]>("get_history");
 export const clearHistory = () => invoke<void>("clear_history");
 export const addHistory = (item: HistoryItem) => invoke<number>("add_history", { item });
+export const analyzeDuplicates = (paths: string[]) => invoke<DuplicateItem[]>("analyze_duplicates", { paths });
+export const moveDuplicate = (path: string, folder: string) => invoke<string>("move_duplicate", { path, folder });
+export const deleteDuplicate = (path: string) => invoke<void>("delete_duplicate", { path });
+export const listWatchFiles = (folder: string) => invoke<string[]>("list_watch_files", { folder });

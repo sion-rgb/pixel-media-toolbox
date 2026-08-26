@@ -39,10 +39,20 @@ Pixel Media Toolbox application source is MIT licensed. The following bundled or
 - PDFium binary from `bblanchon/pdfium-binaries`: packaging/build scripts MIT; PDFium and its bundled dependencies retain their upstream licenses under `src-tauri/resources/licenses/pdfium/`.
 - Exact license copies are bundled under `src-tauri/resources/licenses/`.
 
+### Tesseract OCR 5.4.0
+
+- Windows distribution: UB Mannheim Tesseract installer `tesseract-ocr-w64-setup-5.4.0.20240606.exe`.
+- Project: https://github.com/tesseract-ocr/tesseract
+- License: Apache License 2.0.
+- Language data: official `tessdata` models for Traditional Chinese (`chi_tra`), English (`eng`) and Japanese (`jpn`), subject to their upstream license notices.
+- Invoked as an independent local executable; no user document is uploaded.
+- License copy bundled at: `src-tauri/resources/licenses/Tesseract-Apache-2.0.txt`.
+
 - Ferrous OpenCC 0.4.0 — Apache-2.0; embedded OpenCC-style Chinese dictionaries and conversion pipeline. https://github.com/apoint123/ferrous-opencc
 - image 0.25 — MIT OR Apache-2.0. https://github.com/image-rs/image
 - pdfium-render 0.9.3 — MIT OR Apache-2.0.
 - printpdf 0.12.6 — MIT.
+- zip 6.0 — MIT.
 - rusqlite / SQLite — rusqlite MIT; SQLite public domain.
 - reqwest, Tokio, Serde, scraper, quick-xml, encoding_rs, chardetng, regex, futures, thiserror — permissive MIT and/or Apache-2.0 licenses as recorded in `Cargo.lock` and their crate manifests.
 

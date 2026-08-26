@@ -255,6 +255,127 @@ pub fn process(req: &JobRequest) -> Result<JobResult, String> {
                     delta as f64 / 1000.0
                 );
             }
+            "subtitle.fps" => {
+                let source_fps = req
+                    .options
+                    .get("sourceFps")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(24.0)
+                    .max(1.0);
+                let target_fps = req
+                    .options
+                    .get("targetFps")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(25.0)
+                    .max(1.0);
+                let ratio = source_fps / target_fps;
+                for cue in &mut cues {
+                    cue.start_ms = (cue.start_ms as f64 * ratio).round() as i64;
+                    cue.end_ms = (cue.end_ms as f64 * ratio).round() as i64;
+                }
+                detail = format!(
+                    "Retimed {} cues from {source_fps:.3} FPS to {target_fps:.3} FPS",
+                    cues.len()
+                );
+            }
+            "subtitle.reflow" => {
+                let max_chars = option_i64(req, "maxChars", 42).clamp(12, 120) as usize;
+                cues.retain(|cue| !cue.text.trim().is_empty());
+                for cue in &mut cues {
+                    let single = cue.text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if single.chars().count() <= max_chars {
+                        cue.text = single;
+                        continue;
+                    }
+                    let mut lines = vec![String::new()];
+                    for word in single.split_whitespace() {
+                        let last = lines.last_mut().unwrap();
+                        if !last.is_empty()
+                            && last.chars().count() + 1 + word.chars().count() > max_chars
+                        {
+                            lines.push(word.into());
+                        } else {
+                            if !last.is_empty() {
+                                last.push(' ');
+                            }
+                            last.push_str(word);
+                        }
+                    }
+                    cue.text = lines.join("\n");
+                }
+                detail = format!(
+                    "Removed empty captions and reflowed {} cues to about {max_chars} characters per line",
+                    cues.len()
+                );
+            }
+            "subtitle.qc" => {
+                let mut report = Vec::new();
+                for (index, cue) in cues.iter().enumerate() {
+                    if cue.end_ms <= cue.start_ms {
+                        report.push(format!("ERROR cue {}: invalid timestamp", index + 1));
+                    }
+                    if cue.text.trim().is_empty() {
+                        report.push(format!("ERROR cue {}: empty caption", index + 1));
+                    }
+                    let longest = cue
+                        .text
+                        .lines()
+                        .map(|v| v.chars().count())
+                        .max()
+                        .unwrap_or(0);
+                    if longest > 42 {
+                        report.push(format!(
+                            "WARNING cue {}: long line ({longest} characters)",
+                            index + 1
+                        ));
+                    }
+                    let seconds = (cue.end_ms - cue.start_ms).max(1) as f64 / 1000.0;
+                    let cps =
+                        cue.text.chars().filter(|c| !c.is_whitespace()).count() as f64 / seconds;
+                    if cps > 20.0 {
+                        report.push(format!(
+                            "WARNING cue {}: high reading speed ({cps:.1} chars/sec)",
+                            index + 1
+                        ));
+                    }
+                    if let Some(next) = cues.get(index + 1) {
+                        if cue.end_ms > next.start_ms {
+                            report.push(format!(
+                                "ERROR cues {}-{}: overlap by {} ms",
+                                index + 1,
+                                index + 2,
+                                cue.end_ms - next.start_ms
+                            ));
+                        }
+                    }
+                }
+                let summary = format!(
+                    "Subtitle QC\n{} cues checked\n{} issue(s) found\n\n{}",
+                    cues.len(),
+                    report.len(),
+                    if report.is_empty() {
+                        "No timing or readability issues found.".into()
+                    } else {
+                        report.join("\n")
+                    }
+                );
+                std::fs::write(&output, summary)
+                    .map_err(|e| format!("Unable to write Subtitle QC report: {e}"))?;
+                detail = format!(
+                    "Checked {} cues and found {} issue(s)",
+                    cues.len(),
+                    report.len()
+                );
+                let result_bytes = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
+                return Ok(JobResult {
+                    job_id: req.job_id.clone(),
+                    output: output.to_string_lossy().into_owned(),
+                    original_bytes,
+                    result_bytes,
+                    duration_ms: started.elapsed().as_millis(),
+                    details: detail,
+                });
+            }
             "subtitle.merge" => {
                 cues.clear();
                 for input in &req.inputs {
