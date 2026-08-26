@@ -1,6 +1,6 @@
 # Localization
 
-Pixel Media Toolbox v1.2 supports:
+Pixel Media Toolbox v1.3 supports:
 
 - `zh-TW` — Traditional Chinese (default)
 - `en` — English

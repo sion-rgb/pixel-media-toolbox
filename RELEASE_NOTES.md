@@ -1,25 +1,24 @@
-# Pixel Media Toolbox v1.2.0 — Creator Workflow Edition
+# Pixel Media Toolbox v1.3.0 — Smart Media Edition
 
 ## Highlights
 
-- Traditional Chinese, English and Japanese interface selection.
-- Larger readable UI, exact scale presets, independent font control, responsive navigation and Soft Retro theme.
-- Photo Video and Video Quick Edit creator workflows.
-- PDF → PPTX, HTML → PDF/PPTX/image and Markdown conversion.
-- Local Traditional Chinese, English and Japanese OCR with TXT and searchable-PDF output.
-- Subtitle QC, FPS conversion, reflow and burn-in.
-- Privacy Clean, exact/visual Duplicate Finder, Recipes and opt-in Watch Folders.
-- New square creator-tech PIXIE design with 20 states and display-size controls.
+- Smart Montage mixes photos, videos and multiple music tracks, performs local beat/energy and visual-quality analysis, then presents an editable draft before render.
+- Four montage styles, fixed/custom target lengths, draggable timeline, source in/out points, replacement, transitions, suggested in-points and lock-preserving regeneration.
+- Actual runtime initialization probes for NVIDIA NVENC, Intel Quick Sync and AMD AMF H.264/HEVC/AV1 encoders; AUTO chooses only a working encoder and failed GPU work retries once on CPU.
+- Hardware encoding across relevant video tools, safe hybrid decoding, codec-aware stream-copy/remux paths and CPU fallback.
+- Expanded containers/codecs, HEIC-family gated input, Opus output and HDR/10-bit metadata with preserve or tone-map handling.
+- Adaptive image concurrency plus low-resolution, signature-cached montage analysis.
+- Traditional Chinese, English and Japanese coverage for the new workflow and five new PIXIE work states.
 
 ## Compatibility and safety
 
-- Windows 11 x64 installer and portable package.
+- One Windows 11 x64 Full Offline Portable ZIP; the former installers offered no feature or performance advantage.
 - Source files are preserved; outputs use collision-safe names.
 - Local creator jobs do not upload media or documents.
 - Watch Folders are disabled by default and run only while the app is open.
 - Downloader safeguards and public-media authorization notice remain in place.
-- Unsigned release: verify downloads with `SHA256SUMS.txt`.
+- Unsigned release: verify the archive with `SHA256SUMS-v1.3.0.txt`.
 
-## Best-effort features
+## Runtime-gated compatibility
 
-Editable PPTX conversion adds extracted text over a visual page rendering. Complex tables, fonts, masks, animations and responsive HTML may need manual cleanup. Choose Visual Fidelity when appearance matters most.
+Extensions are never treated as proof of support. Every media input must pass actual FFprobe/FFmpeg validation. HEIC/HEIF/HIF, APE and unusual profile/container combinations are accepted only when the bundled runtime decodes that specific file. Hardware encoders are hidden unless a real initialization succeeds.

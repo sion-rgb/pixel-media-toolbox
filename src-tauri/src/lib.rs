@@ -3,6 +3,7 @@ mod document;
 mod download;
 mod duplicates;
 mod media;
+mod montage;
 mod paths;
 mod pdf_tools;
 mod storage;
@@ -31,6 +32,7 @@ pub fn run() {
             media::read_metadata,
             media::process_media_job,
             media::cancel_job,
+            montage::analyze_smart_montage,
             paths::suggest_output,
             paths::suggest_named_output,
             download::analyze_download,

@@ -51,6 +51,14 @@ pub struct MediaInfo {
     pub bitrate: Option<u64>,
     pub rotation: Option<i32>,
     pub container: Option<String>,
+    pub profile: Option<String>,
+    pub pixel_format: Option<String>,
+    pub bit_depth: Option<u8>,
+    pub color_primaries: Option<String>,
+    pub color_transfer: Option<String>,
+    pub color_space: Option<String>,
+    pub hdr_kind: Option<String>,
+    pub is_hdr: bool,
     pub audio_streams: Vec<AudioStream>,
     pub size: u64,
 }
@@ -75,6 +83,82 @@ pub struct ToolStatus {
     pub qpdf: Option<String>,
     pub pdfium: Option<String>,
     pub hardware_encoders: Vec<String>,
+    pub hardware_capabilities: Vec<HardwareCapability>,
+    pub hardware_decoders: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareCapability {
+    pub id: String,
+    pub label: String,
+    pub vendor: String,
+    pub codec: String,
+    pub usable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MontageClip {
+    pub id: String,
+    pub source: String,
+    pub kind: String,
+    pub order: usize,
+    pub duration: f64,
+    pub source_in: f64,
+    pub source_out: f64,
+    pub transition: String,
+    pub locked: bool,
+    pub score: f64,
+    pub thumbnail_path: Option<String>,
+    #[serde(default)]
+    pub suggested_ins: Vec<f64>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnergyPoint {
+    pub time: f64,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicAnalysis {
+    pub duration: f64,
+    pub bpm: f64,
+    pub beats: Vec<f64>,
+    pub strong_beats: Vec<f64>,
+    pub energy: Vec<EnergyPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MontageAnalysisRequest {
+    pub media: Vec<String>,
+    pub music: Vec<String>,
+    pub target_duration: f64,
+    pub style: String,
+    #[serde(default)]
+    pub locked_clips: Vec<MontageClip>,
+    #[serde(default)]
+    pub ffmpeg_path: String,
+    #[serde(default)]
+    pub ffprobe_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MontageAnalysisResult {
+    pub music: MusicAnalysis,
+    pub timeline: Vec<MontageClip>,
+    pub analyzed_media: usize,
+    pub rejected_media: usize,
+    pub cache_hits: usize,
+    pub target_duration: f64,
+    pub estimated_duration: f64,
+    pub concurrency: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

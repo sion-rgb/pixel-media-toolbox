@@ -114,10 +114,10 @@ export const tools: ToolDefinition[] = [
   tool(
     "video.photo_video",
     "video",
-    "PHOTO VIDEO",
-    "Turn ordered images and music into a polished video.",
+    "SMART MONTAGE",
+    "Analyze photos, videos and music locally, then create an editable beat-synced draft.",
     "▦",
-    ["image"],
+    ["photo", "video", "music"],
     { multiRequired: true },
   ),
   tool(

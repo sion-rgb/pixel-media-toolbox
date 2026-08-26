@@ -14,6 +14,7 @@ import type { EnqueueSpec } from "../hooks/useQueue";
 import { DropZone } from "./DropZone";
 import { fileName } from "../utils/format";
 import { localized, t, toolDescription, toolTitle } from "../i18n";
+import { SmartMontageWorkspace } from "./SmartMontageWorkspace";
 
 type Props = {
   tool: ToolDefinition;
@@ -24,9 +25,16 @@ type Props = {
   onBack: () => void;
 };
 const imageExt = (path: string) =>
-  /[.](jpe?g|png|webp|avif|heic|tiff?|bmp|gif)$/i.test(path);
-const audioExt = (path: string) => /[.](mp3|wav|m4a|aac|flac|ogg)$/i.test(path);
-const extensionFor = (id: string, options: Record<string, unknown>, source = "") =>
+  /[.](jpe?g|png|webp|avif|heic|heif|hif|tiff?|bmp|gif)$/i.test(path);
+const audioExt = (path: string) =>
+  /[.](mp3|wav|m4a|aac|flac|ogg|opus|aiff?|alac|wma|ac3|eac3|ape|mka)$/i.test(
+    path,
+  );
+const extensionFor = (
+  id: string,
+  options: Record<string, unknown>,
+  source = "",
+) =>
   id === "document.ocr"
     ? options.ocrOutput === "searchable-pdf"
       ? "pdf"
@@ -39,26 +47,29 @@ const extensionFor = (id: string, options: Record<string, unknown>, source = "")
         : id === "document.markdown"
           ? "html"
           : id === "document.html_to_image"
-          ? String(options.imageFormat || "png")
-          : id === "subtitle.qc"
-            ? "txt"
-            : id === "subtitle.burn"
-              ? "mp4"
-              : id === "subtitle.fps" || id === "subtitle.reflow" || id === "image.privacy_clean"
-                ? source.split(".").pop()?.toLowerCase() || (id.startsWith("subtitle.") ? "srt" : "png")
-            : id === "video.photo_video"
-              ? "mp4"
-              : id === "video.quick_edit"
-                ? options.operation === "gif"
-                  ? "gif"
-                  : options.operation === "animated-webp"
-                    ? "webp"
-                    : ["thumbnail", "contact-sheet"].includes(
-                          String(options.operation),
-                        )
-                      ? "jpg"
-                      : "mp4"
-                : "bin";
+            ? String(options.imageFormat || "png")
+            : id === "subtitle.qc"
+              ? "txt"
+              : id === "subtitle.burn"
+                ? "mp4"
+                : id === "subtitle.fps" ||
+                    id === "subtitle.reflow" ||
+                    id === "image.privacy_clean"
+                  ? source.split(".").pop()?.toLowerCase() ||
+                    (id.startsWith("subtitle.") ? "srt" : "png")
+                  : id === "video.photo_video"
+                    ? "mp4"
+                    : id === "video.quick_edit"
+                      ? options.operation === "gif"
+                        ? "gif"
+                        : options.operation === "animated-webp"
+                          ? "webp"
+                          : ["thumbnail", "contact-sheet"].includes(
+                                String(options.operation),
+                              )
+                            ? "jpg"
+                            : "mp4"
+                      : "bin";
 
 function Segments({
   value,
@@ -83,7 +94,7 @@ function Segments({
     </div>
   );
 }
-export function CreatorWorkspace({
+function CreatorWorkflowWorkspace({
   tool,
   files,
   onFiles,
@@ -499,7 +510,10 @@ export function CreatorWorkspace({
                 <Segments
                   value={String(options.imageFormat)}
                   onChange={(imageFormat) => patch({ imageFormat })}
-                  values={[["png", "PNG"], ["jpg", "JPG"]]}
+                  values={[
+                    ["png", "PNG"],
+                    ["jpg", "JPG"],
+                  ]}
                 />
               </label>
             )}
@@ -509,7 +523,10 @@ export function CreatorWorkspace({
                 <Segments
                   value={String(options.markdownOutput)}
                   onChange={(markdownOutput) => patch({ markdownOutput })}
-                  values={[["html", "HTML"], ["pdf", "PDF"]]}
+                  values={[
+                    ["html", "HTML"],
+                    ["pdf", "PDF"],
+                  ]}
                 />
               </label>
             )}
@@ -659,23 +676,94 @@ export function CreatorWorkspace({
                 </label>
                 {options.operation === "trim" && (
                   <div className="inline-controls">
-                    <label>{l("開始（秒）", "START (SEC)", "開始（秒）")}<input type="number" min="0" step="0.1" value={Number(options.start)} onChange={(e) => patch({ start: Number(e.target.value) })}/></label>
-                    <label>{l("結束（秒）", "END (SEC)", "終了（秒）")}<input type="number" min="0.1" step="0.1" value={Number(options.end)} onChange={(e) => patch({ end: Number(e.target.value) })}/></label>
+                    <label>
+                      {l("開始（秒）", "START (SEC)", "開始（秒）")}
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        value={Number(options.start)}
+                        onChange={(e) =>
+                          patch({ start: Number(e.target.value) })
+                        }
+                      />
+                    </label>
+                    <label>
+                      {l("結束（秒）", "END (SEC)", "終了（秒）")}
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="0.1"
+                        value={Number(options.end)}
+                        onChange={(e) => patch({ end: Number(e.target.value) })}
+                      />
+                    </label>
                   </div>
                 )}
                 {options.operation === "crop" && (
                   <div className="dual-fields">
-                    {["cropWidth", "cropHeight", "cropX", "cropY"].map((key) => <label className="control" key={key}><span>{key.replace("crop", "").toUpperCase()}</span><input type="number" min="0" value={Number(options[key])} onChange={(e) => patch({ [key]: Number(e.target.value) })}/></label>)}
+                    {["cropWidth", "cropHeight", "cropX", "cropY"].map(
+                      (key) => (
+                        <label className="control" key={key}>
+                          <span>{key.replace("crop", "").toUpperCase()}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            value={Number(options[key])}
+                            onChange={(e) =>
+                              patch({ [key]: Number(e.target.value) })
+                            }
+                          />
+                        </label>
+                      ),
+                    )}
                   </div>
                 )}
                 {options.operation === "speed" && (
-                  <label className="control"><span>{l("速度倍率", "SPEED", "速度")}</span><input type="number" min="0.25" max="4" step="0.05" value={Number(options.speed)} onChange={(e) => patch({ speed: Number(e.target.value) })}/></label>
+                  <label className="control">
+                    <span>{l("速度倍率", "SPEED", "速度")}</span>
+                    <input
+                      type="number"
+                      min="0.25"
+                      max="4"
+                      step="0.05"
+                      value={Number(options.speed)}
+                      onChange={(e) => patch({ speed: Number(e.target.value) })}
+                    />
+                  </label>
                 )}
                 {options.operation === "fade" && (
-                  <label className="control"><span>{l("淡入淡出秒數", "FADE DURATION (SEC)", "フェード秒数")}</span><input type="number" min="0.1" max="10" step="0.1" value={Number(options.fadeDuration)} onChange={(e) => patch({ fadeDuration: Number(e.target.value) })}/></label>
+                  <label className="control">
+                    <span>
+                      {l("淡入淡出秒數", "FADE DURATION (SEC)", "フェード秒数")}
+                    </span>
+                    <input
+                      type="number"
+                      min="0.1"
+                      max="10"
+                      step="0.1"
+                      value={Number(options.fadeDuration)}
+                      onChange={(e) =>
+                        patch({ fadeDuration: Number(e.target.value) })
+                      }
+                    />
+                  </label>
                 )}
                 {options.operation === "thumbnail" && (
-                  <label className="control"><span>{l("時間點（秒）", "TIMESTAMP (SEC)", "時刻（秒）")}</span><input type="number" min="0" step="0.1" value={Number(options.timestamp)} onChange={(e) => patch({ timestamp: Number(e.target.value) })}/></label>
+                  <label className="control">
+                    <span>
+                      {l("時間點（秒）", "TIMESTAMP (SEC)", "時刻（秒）")}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={Number(options.timestamp)}
+                      onChange={(e) =>
+                        patch({ timestamp: Number(e.target.value) })
+                      }
+                    />
+                  </label>
                 )}
                 {options.operation === "replace-audio" && (
                   <button
@@ -842,5 +930,13 @@ export function CreatorWorkspace({
         </section>
       </div>
     </div>
+  );
+}
+
+export function CreatorWorkspace(props: Props) {
+  return props.tool.id === "video.photo_video" ? (
+    <SmartMontageWorkspace {...props} />
+  ) : (
+    <CreatorWorkflowWorkspace {...props} />
   );
 }

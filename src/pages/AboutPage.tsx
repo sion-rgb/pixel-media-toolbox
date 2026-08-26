@@ -13,7 +13,7 @@ export function AboutPage({ status, language }: { status?: ToolStatus; language:
           <i />
         </span>
         <h1>PIXEL MEDIA TOOLBOX</h1>
-        <p>Version 1.2.0 · Creator Workflow Edition · Windows 11 x64</p>
+        <p>Version 1.3.0 · Smart Media Edition · Windows 11 x64</p>
       </div>
       <div className="about-grid">
         <section>

@@ -31,12 +31,12 @@ import { localized, t, toolDescription, toolTitle } from "../i18n";
 
 type Options = Record<string, string | number | boolean>;
 const formatOptions: Record<string, string[]> = {
-  "video.convert": ["mp4", "mov", "mkv", "webm"],
-  "video.extract_audio": ["mp3", "wav", "aac", "flac", "m4a"],
+  "video.convert": ["mp4", "mov", "mkv", "webm", "m4v"],
+  "video.extract_audio": ["mp3", "wav", "aac", "m4a", "flac", "ogg", "opus"],
   "image.convert": ["jpg", "png", "webp", "avif", "tiff", "bmp", "gif"],
   "image.webp_avif": ["webp", "avif"],
-  "audio.convert": ["mp3", "wav", "aac", "flac", "ogg", "m4a"],
-  "audio.extract": ["mp3", "wav", "aac", "flac", "m4a"],
+  "audio.convert": ["mp3", "wav", "aac", "m4a", "flac", "ogg", "opus"],
+  "audio.extract": ["mp3", "wav", "aac", "m4a", "flac", "ogg", "opus"],
   "subtitle.convert": ["srt", "vtt", "ass"],
   "web.image_optimizer": ["webp"],
 };
@@ -46,6 +46,8 @@ function defaults(id: string): Options {
     quality: "balanced",
     format: formatOptions[id]?.[0] || "",
     mode: "fit",
+    smartCopy: true,
+    hdrMode: "preserve",
   };
   if (id === "video.resize")
     Object.assign(value, { resolution: "1080p", ratio: "16:9" });
@@ -734,6 +736,9 @@ export function ToolWorkspace({
               </span>
               <span>
                 {media.videoCodec || media.audioCodec || media.container}
+                {media.profile ? ` · ${media.profile}` : ""}
+                {media.bitDepth ? ` · ${media.bitDepth}-BIT` : ""}
+                {media.hdrKind ? ` · ${media.hdrKind}` : ""}
               </span>
               <span>{formatBytes(media.size)}</span>
             </div>
@@ -1157,9 +1162,54 @@ export function ToolWorkspace({
                       <SelectField
                         label="CODEC"
                         value={String(options.codec || "auto")}
-                        values={["auto", "h264", "hevc", "vp9"]}
+                        values={["auto", "h264", "hevc", "av1", "vp9"]}
                         onChange={(value) => set("codec", value)}
                       />
+                      <SelectField
+                        label={localized(
+                          settings.language,
+                          "HDR 處理",
+                          "HDR HANDLING",
+                          "HDR 処理",
+                        )}
+                        value={String(options.hdrMode || "preserve")}
+                        values={[
+                          {
+                            id: "preserve",
+                            label: localized(
+                              settings.language,
+                              "保留 HDR",
+                              "PRESERVE HDR",
+                              "HDR を維持",
+                            ),
+                          },
+                          {
+                            id: "sdr",
+                            label: localized(
+                              settings.language,
+                              "HDR → SDR 相容模式",
+                              "HDR → SDR COMPATIBILITY",
+                              "HDR → SDR 互換モード",
+                            ),
+                          },
+                        ]}
+                        onChange={(value) => set("hdrMode", value)}
+                      />
+                      <label className="option-checks">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(options.smartCopy)}
+                          onChange={(event) =>
+                            set("smartCopy", event.target.checked)
+                          }
+                        />
+                        {localized(
+                          settings.language,
+                          "最快速安全串流複製／重新封裝",
+                          "FASTEST SAFE STREAM COPY / REMUX",
+                          "最速の安全なストリームコピー／再多重化",
+                        )}
+                      </label>
                       <NumberField
                         label="CRF"
                         value={Number(options.crf || 23)}

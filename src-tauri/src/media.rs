@@ -4,14 +4,17 @@ use crate::download;
 use crate::paths::{ensure_output, managed_tool_path, tool_path};
 use crate::pdf_tools;
 use crate::subtitles;
-use crate::types::{AudioStream, JobRequest, JobResult, MediaInfo, ProgressPayload, ToolStatus};
+use crate::types::{
+    AudioStream, HardwareCapability, JobRequest, JobResult, MediaInfo, MontageClip,
+    ProgressPayload, ToolStatus,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Instant;
@@ -178,6 +181,42 @@ pub fn inspect_media_sync(ffprobe: &Path, path: &Path) -> Result<MediaInfo, Stri
             .get("format_name")
             .and_then(Value::as_str)
             .map(str::to_string),
+        profile: video
+            .and_then(|v| v.get("profile"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        pixel_format: video
+            .and_then(|v| v.get("pix_fmt"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        bit_depth: video
+            .and_then(|v| v.get("bits_per_raw_sample"))
+            .and_then(|value| {
+                value
+                    .as_str()
+                    .and_then(|value| value.parse::<u8>().ok())
+                    .or_else(|| value.as_u64().map(|value| value as u8))
+            })
+            .or_else(|| {
+                video
+                    .and_then(|v| v.get("pix_fmt"))
+                    .and_then(Value::as_str)
+                    .and_then(|value| value.contains("10").then_some(10))
+            }),
+        color_primaries: video
+            .and_then(|v| v.get("color_primaries"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        color_transfer: video
+            .and_then(|v| v.get("color_transfer"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        color_space: video
+            .and_then(|v| v.get("color_space"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        hdr_kind: video.and_then(detect_hdr_kind),
+        is_hdr: video.and_then(detect_hdr_kind).is_some(),
         audio_streams,
         size: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
     })
@@ -212,23 +251,101 @@ fn version_line(path: &Path, arg: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn hardware_encoders(ffmpeg: &Path) -> Vec<String> {
-    let output = std::process::Command::new(ffmpeg)
-        .args(["-hide_banner", "-encoders"])
-        .output();
-    let text = output
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+fn detect_hdr_kind(video: &Value) -> Option<String> {
+    let transfer = video
+        .get("color_transfer")
+        .and_then(Value::as_str)
         .unwrap_or_default();
-    [
-        ("h264_nvenc", "NVIDIA NVENC"),
-        ("h264_qsv", "Intel Quick Sync"),
-        ("h264_amf", "AMD AMF"),
-    ]
-    .iter()
-    .filter(|(needle, _)| text.contains(needle))
-    .map(|(_, name)| name.to_string())
-    .collect()
+    let primaries = video
+        .get("color_primaries")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match transfer {
+        "smpte2084" => Some("HDR10 / PQ".into()),
+        "arib-std-b67" => Some("HLG".into()),
+        _ if primaries == "bt2020" => Some("BT.2020".into()),
+        _ => None,
+    }
+}
+
+static HARDWARE_CACHE: OnceLock<Mutex<HashMap<PathBuf, Vec<HardwareCapability>>>> = OnceLock::new();
+
+fn probe_encoder(ffmpeg: &Path, encoder: &str) -> bool {
+    std::process::Command::new(ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x64:r=30:d=0.1",
+            "-frames:v",
+            "1",
+            "-an",
+            "-pix_fmt",
+            "nv12",
+            "-c:v",
+            encoder,
+            "-f",
+            "null",
+            "-",
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn hardware_capabilities(ffmpeg: &Path) -> Vec<HardwareCapability> {
+    let cache = HARDWARE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(values) = cache.lock()
+        && let Some(cached) = values.get(ffmpeg)
+    {
+        return cached.clone();
+    }
+    let definitions = [
+        ("h264_nvenc", "NVIDIA NVENC · H.264", "NVIDIA", "h264"),
+        ("hevc_nvenc", "NVIDIA NVENC · HEVC", "NVIDIA", "hevc"),
+        ("av1_nvenc", "NVIDIA NVENC · AV1", "NVIDIA", "av1"),
+        ("h264_qsv", "Intel Quick Sync · H.264", "Intel", "h264"),
+        ("hevc_qsv", "Intel Quick Sync · HEVC", "Intel", "hevc"),
+        ("av1_qsv", "Intel Quick Sync · AV1", "Intel", "av1"),
+        ("h264_amf", "AMD AMF · H.264", "AMD", "h264"),
+        ("hevc_amf", "AMD AMF · HEVC", "AMD", "hevc"),
+        ("av1_amf", "AMD AMF · AV1", "AMD", "av1"),
+    ];
+    let capabilities: Vec<HardwareCapability> = definitions
+        .into_iter()
+        .filter_map(|(id, label, vendor, codec)| {
+            probe_encoder(ffmpeg, id).then(|| HardwareCapability {
+                id: id.into(),
+                label: label.into(),
+                vendor: vendor.into(),
+                codec: codec.into(),
+                usable: true,
+            })
+        })
+        .collect();
+    if let Ok(mut values) = cache.lock() {
+        values.insert(ffmpeg.to_path_buf(), capabilities.clone());
+    }
+    capabilities
+}
+
+fn hardware_decoders(ffmpeg: &Path) -> Vec<String> {
+    let output = std::process::Command::new(ffmpeg)
+        .args(["-hide_banner", "-hwaccels"])
+        .output()
+        .ok();
+    let text = output
+        .map(|value| String::from_utf8_lossy(&value.stdout).into_owned())
+        .unwrap_or_default();
+    ["d3d11va", "dxva2", "qsv", "cuda"]
+        .into_iter()
+        .filter(|name| text.lines().any(|line| line.trim() == *name))
+        .map(str::to_string)
+        .collect()
 }
 
 #[tauri::command]
@@ -240,17 +357,22 @@ pub async fn detect_tools(app: AppHandle) -> Result<ToolStatus, String> {
     let deno = tool_path(&app, "", "downloader/deno.exe")?;
     let qpdf = tool_path(&app, "", "pdf/qpdf/qpdf.exe")?;
     let pdfium = tool_path(&app, "", "pdf/pdfium/pdfium.dll")?;
-    tauri::async_runtime::spawn_blocking(move || ToolStatus {
-        ffmpeg: version_line(&ffmpeg, "-version"),
-        ffprobe: version_line(&ffprobe, "-version"),
-        exiftool: version_line(&exif, "-ver"),
-        yt_dlp: version_line(&yt_dlp, "--version"),
-        deno: version_line(&deno, "--version"),
-        qpdf: version_line(&qpdf, "--version"),
-        pdfium: pdfium
-            .is_file()
-            .then(|| "PDFium chromium/7881 (dynamic library)".into()),
-        hardware_encoders: hardware_encoders(&ffmpeg),
+    tauri::async_runtime::spawn_blocking(move || {
+        let capabilities = hardware_capabilities(&ffmpeg);
+        ToolStatus {
+            ffmpeg: version_line(&ffmpeg, "-version"),
+            ffprobe: version_line(&ffprobe, "-version"),
+            exiftool: version_line(&exif, "-ver"),
+            yt_dlp: version_line(&yt_dlp, "--version"),
+            deno: version_line(&deno, "--version"),
+            qpdf: version_line(&qpdf, "--version"),
+            pdfium: pdfium
+                .is_file()
+                .then(|| "PDFium chromium/7881 (dynamic library)".into()),
+            hardware_encoders: capabilities.iter().map(|item| item.label.clone()).collect(),
+            hardware_capabilities: capabilities,
+            hardware_decoders: hardware_decoders(&ffmpeg),
+        }
     })
     .await
     .map_err(|e| e.to_string())
@@ -309,13 +431,6 @@ fn opt_u64(req: &JobRequest, key: &str, default: u64) -> u64 {
         .unwrap_or(default)
 }
 
-fn video_codec(format: &str) -> (&'static str, &'static str) {
-    match format {
-        "webm" => ("libvpx-vp9", "libopus"),
-        _ => ("libx264", "aac"),
-    }
-}
-
 fn quality_crf(quality: &str) -> &'static str {
     match quality {
         "small" | "smaller" => "30",
@@ -329,6 +444,147 @@ fn image_quality(quality: &str) -> &'static str {
         "high" | "high-quality" => "90",
         _ => "78",
     }
+}
+
+fn requested_codec(req: &JobRequest, default: &str) -> String {
+    match opt_str(req, "codec", default) {
+        "h265" | "x265" => "hevc".into(),
+        "h264" | "hevc" | "av1" | "vp9" => opt_str(req, "codec", default).into(),
+        _ => default.into(),
+    }
+}
+
+fn cpu_encoder(codec: &str) -> &'static str {
+    match codec {
+        "hevc" => "libx265",
+        "av1" => "libsvtav1",
+        "vp9" => "libvpx-vp9",
+        _ => "libx264",
+    }
+}
+
+fn select_hardware_encoder(
+    app: &AppHandle,
+    req: &JobRequest,
+    codec: &str,
+) -> Result<Option<String>, String> {
+    if codec == "vp9" || opt_str(req, "hardwareEncoder", "auto") == "cpu" {
+        return Ok(None);
+    }
+    let ffmpeg = tool_path(app, opt_str(req, "ffmpegPath", ""), "ffmpeg/ffmpeg.exe")?;
+    let capabilities = hardware_capabilities(&ffmpeg);
+    let requested = opt_str(req, "hardwareEncoder", "auto");
+    let selected = if requested == "auto" {
+        ["NVIDIA", "Intel", "AMD"].into_iter().find_map(|vendor| {
+            capabilities
+                .iter()
+                .find(|item| item.codec == codec && item.vendor == vendor)
+        })
+    } else {
+        let vendor = if requested.ends_with("_nvenc") {
+            "NVIDIA"
+        } else if requested.ends_with("_qsv") {
+            "Intel"
+        } else if requested.ends_with("_amf") {
+            "AMD"
+        } else {
+            ""
+        };
+        capabilities
+            .iter()
+            .find(|item| item.codec == codec && (item.id == requested || item.vendor == vendor))
+    };
+    Ok(selected.map(|item| item.id.clone()))
+}
+
+fn push_video_encoder(args: &mut Vec<OsString>, encoder: &str, quality: &str, hdr: bool) {
+    push(args, &["-c:v", encoder]);
+    if encoder.ends_with("_nvenc") {
+        push(args, &["-cq", quality, "-preset", "p5"]);
+    } else if encoder.ends_with("_qsv") || encoder.ends_with("_amf") {
+        push(args, &["-global_quality", quality]);
+    } else if encoder == "libsvtav1" {
+        push(args, &["-crf", quality, "-preset", "8"]);
+    } else {
+        push(args, &["-crf", quality, "-preset", "medium"]);
+    }
+    if hdr {
+        if encoder.ends_with("_nvenc") || encoder.ends_with("_qsv") || encoder.ends_with("_amf") {
+            push(args, &["-pix_fmt", "p010le"]);
+        } else {
+            push(args, &["-pix_fmt", "yuv420p10le"]);
+        }
+        push(
+            args,
+            &[
+                "-color_primaries",
+                "bt2020",
+                "-color_trc",
+                "smpte2084",
+                "-colorspace",
+                "bt2020nc",
+            ],
+        );
+    }
+}
+
+fn container_accepts(container: &str, video: Option<&str>, audio: Option<&str>) -> bool {
+    match container {
+        "mp4" | "mov" | "m4v" => {
+            matches!(
+                video,
+                None | Some("h264" | "hevc" | "av1" | "mpeg4" | "prores")
+            ) && matches!(audio, None | Some("aac" | "alac" | "mp3" | "ac3" | "eac3"))
+        }
+        "webm" => {
+            matches!(video, None | Some("vp8" | "vp9" | "av1"))
+                && matches!(audio, None | Some("opus" | "vorbis"))
+        }
+        "mkv" => true,
+        _ => false,
+    }
+}
+
+fn smart_copy_allowed(req: &JobRequest, info: Option<&MediaInfo>, output: &Path) -> bool {
+    if !req
+        .options
+        .get("smartCopy")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return false;
+    }
+    let container = output
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    info.is_some_and(|info| {
+        container_accepts(
+            &container,
+            info.video_codec.as_deref(),
+            info.audio_codec.as_deref(),
+        ) && opt_str(req, "codec", "auto") == "auto"
+            && req
+                .options
+                .get("advancedResolution")
+                .and_then(Value::as_str)
+                .is_none_or(|v| v == "keep")
+            && req.options.get("fps").is_none()
+            && req
+                .options
+                .get("videoBitrate")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+    })
+}
+
+fn hdr_filter(req: &JobRequest, info: Option<&MediaInfo>) -> Option<String> {
+    let is_hdr = info.is_some_and(|value| value.is_hdr);
+    if !is_hdr || opt_str(req, "hdrMode", "preserve") != "sdr" {
+        return None;
+    }
+    Some("zscale=t=linear:npl=100,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=p=bt709:t=bt709:m=bt709:r=tv,format=yuv420p".into())
 }
 
 struct PreparedJob {
@@ -365,7 +621,16 @@ fn build_resize_filter(req: &JobRequest) -> String {
     }
 }
 
-fn prepare_photo_video(req: &JobRequest) -> Result<PreparedJob, String> {
+fn prepare_photo_video(app: Option<&AppHandle>, req: &JobRequest) -> Result<PreparedJob, String> {
+    if let Some(value) = req.options.get("timeline")
+        && value.is_array()
+    {
+        let timeline: Vec<MontageClip> = serde_json::from_value(value.clone())
+            .map_err(|error| format!("Invalid Smart Montage draft: {error}"))?;
+        if !timeline.is_empty() {
+            return prepare_smart_montage(app, req, &timeline);
+        }
+    }
     let image_count = opt_u64(req, "imageCount", req.inputs.len() as u64) as usize;
     if image_count < 1 || image_count > req.inputs.len() {
         return Err("Photo Video needs at least one image".into());
@@ -499,21 +764,18 @@ fn prepare_photo_video(req: &JobRequest) -> Result<PreparedJob, String> {
     if audio_count > 0 {
         push(&mut args, &["-map", "[aout]", "-shortest"]);
     }
-    push(
+    let hardware_encoder = app
+        .map(|app| select_hardware_encoder(app, req, "h264"))
+        .transpose()?
+        .flatten();
+    let encoder = hardware_encoder.as_deref().unwrap_or("libx264");
+    push_video_encoder(
         &mut args,
-        &[
-            "-c:v",
-            "libx264",
-            "-crf",
-            quality_crf(opt_str(req, "quality", "balanced")),
-            "-preset",
-            "medium",
-            "-pix_fmt",
-            "yuv420p",
-            "-r",
-            "30",
-        ],
+        encoder,
+        quality_crf(opt_str(req, "quality", "balanced")),
+        false,
     );
+    push(&mut args, &["-pix_fmt", "yuv420p", "-r", "30"]);
     if audio_count > 0 {
         push(&mut args, &["-c:a", "aac", "-b:a", "192k"]);
     }
@@ -526,14 +788,223 @@ fn prepare_photo_video(req: &JobRequest) -> Result<PreparedJob, String> {
         args,
         output,
         duration: image_count as f64 * duration,
-        hardware_encoder: None,
+        hardware_encoder,
+        cleanup: None,
+    })
+}
+
+fn prepare_smart_montage(
+    app: Option<&AppHandle>,
+    req: &JobRequest,
+    timeline: &[MontageClip],
+) -> Result<PreparedJob, String> {
+    let output = ensure_output(Path::new(
+        req.output.as_ref().ok_or("No output path was provided")?,
+    ))?;
+    let (width, height) = opt_str(req, "size", "1920x1080")
+        .split_once('x')
+        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+        .unwrap_or((1920, 1080));
+    let ffprobe = if let Some(app) = app {
+        tool_path(app, opt_str(req, "ffprobePath", ""), "ffmpeg/ffprobe.exe")?
+    } else {
+        let path = PathBuf::from(opt_str(req, "ffprobePath", ""));
+        if !path.is_file() {
+            return Err("Smart Montage test runtime needs FFprobe".into());
+        }
+        path
+    };
+    let music_paths: Vec<String> = req
+        .options
+        .get("musicPaths")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut args: Vec<OsString> = vec!["-hide_banner".into(), "-y".into()];
+    let mut source_infos = Vec::new();
+    for clip in timeline {
+        if !Path::new(&clip.source).is_file() {
+            return Err(format!("Draft media is missing: {}", clip.source));
+        }
+        if clip.kind == "photo" {
+            push(
+                &mut args,
+                &[
+                    "-loop",
+                    "1",
+                    "-t",
+                    &clip.duration.max(0.3).to_string(),
+                    "-i",
+                ],
+            );
+            args.push(clip.source.clone().into());
+            source_infos.push(None);
+        } else {
+            push(
+                &mut args,
+                &[
+                    "-ss",
+                    &clip.source_in.max(0.0).to_string(),
+                    "-t",
+                    &clip.duration.max(0.3).to_string(),
+                    "-i",
+                ],
+            );
+            args.push(clip.source.clone().into());
+            source_infos.push(inspect_media_sync(&ffprobe, Path::new(&clip.source)).ok());
+        }
+    }
+    for music in &music_paths {
+        if Path::new(music).is_file() {
+            push(&mut args, &["-i"]);
+            args.push(music.into());
+        }
+    }
+    let has_photos = timeline.iter().any(|clip| clip.kind == "photo");
+    let has_hdr = source_infos.iter().flatten().any(|info| info.is_hdr);
+    let all_video_hdr = !has_photos
+        && source_infos
+            .iter()
+            .all(|info| info.as_ref().is_some_and(|value| value.is_hdr));
+    let preserve_hdr = opt_str(req, "hdrMode", "preserve") == "preserve" && all_video_hdr;
+    let fit = opt_str(req, "fit", "blur");
+    let mut filters = String::new();
+    for (index, clip) in timeline.iter().enumerate() {
+        let mut chain = String::new();
+        if source_infos
+            .get(index)
+            .and_then(Option::as_ref)
+            .is_some_and(|info| info.is_hdr)
+            && !preserve_hdr
+        {
+            chain.push_str("zscale=t=linear:npl=100,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=p=bt709:t=bt709:m=bt709:r=tv,format=yuv420p,");
+        }
+        if fit == "fill" {
+            chain.push_str(&format!(
+                "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+            ));
+        } else {
+            chain.push_str(&format!(
+                "scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"
+            ));
+        }
+        if clip.kind == "photo" {
+            let frames = (clip.duration.max(0.3) * 30.0).round();
+            if index % 3 == 0 {
+                chain.push_str(&format!(
+                    ",zoompan=z='min(zoom+0.00035,1.06)':d={frames}:s={width}x{height}:fps=30"
+                ));
+            } else if index % 3 == 1 {
+                chain.push_str(&format!(
+                    ",zoompan=z='if(eq(on,1),1.06,max(1.0,zoom-0.00035))':d={frames}:s={width}x{height}:fps=30"
+                ));
+            }
+        }
+        filters.push_str(&format!(
+            "[{index}:v]{chain},trim=duration={},setpts=PTS-STARTPTS,setsar=1,fps=30,format={}[v{index}];",
+            clip.duration.max(0.3),
+            if preserve_hdr { "yuv420p10le" } else { "yuv420p" }
+        ));
+    }
+    let mut previous = "v0".to_string();
+    let mut visible_duration = timeline[0].duration.max(0.3);
+    if timeline.len() == 1 {
+        filters.push_str("[v0]null[vout];");
+    } else {
+        for (index, clip) in timeline.iter().enumerate().skip(1) {
+            let (transition, transition_duration) = match clip.transition.as_str() {
+                "cut" => ("fade", 0.04),
+                "slide" => ("slideleft", 0.35_f64.min(clip.duration / 3.0)),
+                "dissolve" => ("dissolve", 0.45_f64.min(clip.duration / 3.0)),
+                "fade" => ("fadeblack", 0.40_f64.min(clip.duration / 3.0)),
+                _ => ("fade", 0.40_f64.min(clip.duration / 3.0)),
+            };
+            let offset = (visible_duration - transition_duration).max(0.0);
+            let label = format!("mx{index}");
+            filters.push_str(&format!(
+                "[{previous}][v{index}]xfade=transition={transition}:duration={transition_duration}:offset={offset}[{label}];"
+            ));
+            visible_duration += clip.duration.max(0.3) - transition_duration;
+            previous = label;
+        }
+        filters.push_str(&format!("[{previous}]null[vout];"));
+    }
+    let music_start = timeline.len();
+    let usable_music = music_paths
+        .iter()
+        .filter(|path| Path::new(path).is_file())
+        .count();
+    if usable_music == 1 {
+        filters.push_str(&format!(
+            "[{music_start}:a]atrim=0:{visible_duration},asetpts=PTS-STARTPTS,afade=t=out:st={}:d=1[aout];",
+            (visible_duration - 1.0).max(0.0)
+        ));
+    } else if usable_music > 1 {
+        for index in 0..usable_music {
+            filters.push_str(&format!("[{}:a]", music_start + index));
+        }
+        filters.push_str(&format!(
+            "concat=n={usable_music}:v=0:a=1,atrim=0:{visible_duration},asetpts=PTS-STARTPTS,afade=t=out:st={}:d=1[aout];",
+            (visible_duration - 1.0).max(0.0)
+        ));
+    }
+    if filters.ends_with(';') {
+        filters.pop();
+    }
+    push(&mut args, &["-filter_complex", &filters, "-map", "[vout]"]);
+    if usable_music > 0 {
+        push(
+            &mut args,
+            &["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"],
+        );
+    } else {
+        push(&mut args, &["-an"]);
+    }
+    let codec = requested_codec(req, if preserve_hdr { "hevc" } else { "h264" });
+    let hardware_encoder = app
+        .map(|app| select_hardware_encoder(app, req, &codec))
+        .transpose()?
+        .flatten();
+    let encoder = hardware_encoder
+        .as_deref()
+        .unwrap_or_else(|| cpu_encoder(&codec));
+    push_video_encoder(
+        &mut args,
+        encoder,
+        quality_crf(opt_str(req, "quality", "balanced")),
+        preserve_hdr && has_hdr,
+    );
+    push(
+        &mut args,
+        &[
+            "-r",
+            "30",
+            "-movflags",
+            "+faststart",
+            "-progress",
+            "pipe:1",
+            "-nostats",
+        ],
+    );
+    args.push(output.as_os_str().into());
+    Ok(PreparedJob {
+        args,
+        output,
+        duration: visible_duration,
+        hardware_encoder,
         cleanup: None,
     })
 }
 
 fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, String> {
     if req.action == "video.photo_video" {
-        return prepare_photo_video(req);
+        return prepare_photo_video(Some(app), req);
     }
     if req.inputs.is_empty() {
         return Err("No input files selected".into());
@@ -552,6 +1023,19 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
         .iter()
         .filter_map(|p| inspect_media_sync(&ffprobe, Path::new(p)).ok())
         .collect();
+    if matches!(
+        req.action.split('.').next(),
+        Some("video" | "image" | "audio")
+    ) && infos.is_empty()
+    {
+        return Err(format!(
+            "Bundled FFmpeg could not inspect the actual stream in {}. The extension alone is not treated as compatibility.",
+            req.inputs[0]
+        ));
+    }
+    if req.action == "video.merge" && infos.len() != req.inputs.len() {
+        return Err("One or more merge inputs could not be decoded by bundled FFmpeg".into());
+    }
     let duration = if req.action == "video.merge" {
         infos.iter().map(|i| i.duration).sum()
     } else {
@@ -560,6 +1044,7 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
     let mut args: Vec<OsString> = Vec::new();
     push(&mut args, &["-hide_banner", "-y"]);
     let mut cleanup = None;
+    let mut hardware_encoder = None;
     if req.action == "video.merge" {
         let concat = output
             .parent()
@@ -593,26 +1078,51 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
             let first = infos.first();
             let w = first.and_then(|i| i.width).unwrap_or(1920);
             let h = first.and_then(|i| i.height).unwrap_or(1080);
-            push(
-                &mut args,
-                &[
-                    "-vf",
-                    &format!(
-                        "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
-                    ),
-                    "-c:v",
-                    "libx264",
-                    "-crf",
-                    "23",
-                    "-c:a",
-                    "aac",
-                ],
+            let source_hdr = infos.iter().any(|info| info.is_hdr);
+            let preserve_hdr = source_hdr
+                && infos.iter().all(|info| info.is_hdr)
+                && opt_str(req, "hdrMode", "preserve") == "preserve";
+            let codec = requested_codec(req, if preserve_hdr { "hevc" } else { "h264" });
+            hardware_encoder = select_hardware_encoder(app, req, &codec)?;
+            let encoder = hardware_encoder
+                .as_deref()
+                .unwrap_or_else(|| cpu_encoder(&codec));
+            let mut filter = format!(
+                "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
             );
+            if source_hdr && !preserve_hdr {
+                filter = format!(
+                    "zscale=t=linear:npl=100,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=p=bt709:t=bt709:m=bt709:r=tv,format=yuv420p,{filter}"
+                );
+            }
+            push(&mut args, &["-vf", &filter]);
+            push_video_encoder(&mut args, encoder, "23", preserve_hdr);
+            push(&mut args, &["-c:a", "aac"]);
         }
         cleanup = Some(concat);
     } else {
         if req.action == "video.extract_frames" && opt_str(req, "frameMode", "one") == "one" {
             push(&mut args, &["-ss", opt_str(req, "timestamp", "0")]);
+        }
+        let ffmpeg = tool_path(app, opt_str(req, "ffmpegPath", ""), "ffmpeg/ffmpeg.exe")?;
+        let quick_operation = opt_str(req, "operation", "trim");
+        let copy_path = (req.action == "video.convert"
+            && smart_copy_allowed(req, infos.first(), &output))
+            || (req.action == "video.quick_edit"
+                && matches!(quick_operation, "trim" | "remove-audio" | "replace-audio"));
+        let decode_candidate = matches!(
+            req.action.as_str(),
+            "video.convert"
+                | "video.compress"
+                | "video.resize"
+                | "video.quick_edit"
+                | "subtitle.burn"
+        ) && !copy_path
+            && opt_str(req, "hardwareEncoder", "auto") != "cpu"
+            && !hardware_capabilities(&ffmpeg).is_empty()
+            && !hardware_decoders(&ffmpeg).is_empty();
+        if decode_candidate {
+            push(&mut args, &["-hwaccel", "auto"]);
         }
         push(&mut args, &["-i"]);
         args.push(OsString::from(&req.inputs[0]));
@@ -640,7 +1150,6 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
     }
 
     let action = req.action.as_str();
-    let mut hardware_encoder = None;
     match action {
         "video.convert" | "video.compress" => {
             let format = output
@@ -648,55 +1157,51 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
                 .and_then(|s| s.to_str())
                 .unwrap_or("mp4")
                 .to_ascii_lowercase();
-            let (mut vcodec, mut acodec) = video_codec(&format);
-            match opt_str(req, "codec", "auto") {
-                "h264" => vcodec = "libx264",
-                "hevc" => vcodec = "libx265",
-                "vp9" => {
-                    vcodec = "libvpx-vp9";
-                    acodec = "libopus";
+            if action == "video.convert" && smart_copy_allowed(req, infos.first(), &output) {
+                push(&mut args, &["-map", "0", "-c", "copy"]);
+                if format == "mp4" {
+                    push(&mut args, &["-movflags", "+faststart"]);
                 }
-                _ => {}
+                push(&mut args, &["-progress", "pipe:1", "-nostats"]);
+                args.push(output.as_os_str().to_os_string());
+                return Ok(PreparedJob {
+                    args,
+                    output,
+                    duration,
+                    hardware_encoder: None,
+                    cleanup,
+                });
             }
-            let requested_hw = opt_str(req, "hardwareEncoder", "auto");
-            if vcodec == "libx264" && requested_hw != "cpu" {
-                let ffmpeg = tool_path(app, opt_str(req, "ffmpegPath", ""), "ffmpeg/ffmpeg.exe")?;
-                let available = hardware_encoders(&ffmpeg);
-                let selected = if requested_hw == "auto" {
-                    if available.iter().any(|s| s.contains("NVIDIA")) {
-                        Some("h264_nvenc")
-                    } else if available.iter().any(|s| s.contains("Intel")) {
-                        Some("h264_qsv")
-                    } else if available.iter().any(|s| s.contains("AMD")) {
-                        Some("h264_amf")
-                    } else {
-                        None
-                    }
-                } else {
-                    Some(requested_hw)
-                };
-                if let Some(selected) = selected {
-                    hardware_encoder = Some(selected.to_string());
-                    vcodec = selected;
-                }
+            let mut codec = if format == "webm" {
+                "vp9".to_string()
+            } else {
+                requested_codec(req, "h264")
+            };
+            let source_hdr = infos.first().is_some_and(|info| info.is_hdr);
+            if source_hdr
+                && opt_str(req, "hdrMode", "preserve") == "preserve"
+                && opt_str(req, "codec", "auto") == "auto"
+            {
+                codec = "hevc".into();
             }
+            let acodec = if format == "webm" { "libopus" } else { "aac" };
+            hardware_encoder = select_hardware_encoder(app, req, &codec)?;
+            let encoder = hardware_encoder
+                .as_deref()
+                .unwrap_or_else(|| cpu_encoder(&codec));
             let crf = req
                 .options
                 .get("crf")
                 .and_then(Value::as_u64)
                 .map(|v| v.to_string())
                 .unwrap_or_else(|| quality_crf(opt_str(req, "quality", "balanced")).to_string());
-            push(
+            push(&mut args, &["-map", "0:v:0", "-map", "0:a?"]);
+            push_video_encoder(
                 &mut args,
-                &["-map", "0:v:0", "-map", "0:a?", "-c:v", vcodec],
+                encoder,
+                &crf,
+                source_hdr && opt_str(req, "hdrMode", "preserve") == "preserve",
             );
-            if vcodec == "h264_nvenc" {
-                push(&mut args, &["-cq", &crf, "-preset", "p5"]);
-            } else if vcodec == "h264_qsv" || vcodec == "h264_amf" {
-                push(&mut args, &["-global_quality", &crf]);
-            } else {
-                push(&mut args, &["-crf", &crf, "-preset", "medium"]);
-            }
             push(
                 &mut args,
                 &["-c:a", acodec, "-b:a", opt_str(req, "audioBitrate", "160k")],
@@ -720,6 +1225,10 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
             {
                 push(&mut args, &["-b:v", bitrate]);
             }
+            let mut filters = Vec::new();
+            if let Some(filter) = hdr_filter(req, infos.first()) {
+                filters.push(filter);
+            }
             if let Some(resolution) = req
                 .options
                 .get("advancedResolution")
@@ -727,28 +1236,36 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
                 .filter(|v| *v != "keep")
             {
                 let height = resolution.trim_end_matches('p');
-                push(&mut args, &["-vf", &format!("scale=-2:{height}")]);
+                filters.push(format!("scale=-2:{height}"));
+            }
+            if !filters.is_empty() {
+                push(&mut args, &["-vf", &filters.join(",")]);
             }
             if format == "mp4" {
                 push(&mut args, &["-movflags", "+faststart"]);
             }
         }
         "video.resize" => {
-            push(
+            let source_hdr = infos.first().is_some_and(|info| info.is_hdr);
+            let preserve_hdr = source_hdr && opt_str(req, "hdrMode", "preserve") == "preserve";
+            let codec = requested_codec(req, if preserve_hdr { "hevc" } else { "h264" });
+            hardware_encoder = select_hardware_encoder(app, req, &codec)?;
+            let encoder = hardware_encoder
+                .as_deref()
+                .unwrap_or_else(|| cpu_encoder(&codec));
+            let mut filters = Vec::new();
+            if let Some(filter) = hdr_filter(req, infos.first()) {
+                filters.push(filter);
+            }
+            filters.push(build_resize_filter(req));
+            push(&mut args, &["-vf", &filters.join(",")]);
+            push_video_encoder(
                 &mut args,
-                &[
-                    "-vf",
-                    &build_resize_filter(req),
-                    "-c:v",
-                    "libx264",
-                    "-crf",
-                    quality_crf(opt_str(req, "quality", "balanced")),
-                    "-c:a",
-                    "aac",
-                    "-movflags",
-                    "+faststart",
-                ],
+                encoder,
+                quality_crf(opt_str(req, "quality", "balanced")),
+                preserve_hdr,
             );
+            push(&mut args, &["-c:a", "aac", "-movflags", "+faststart"]);
         }
         "video.quick_edit" | "subtitle.burn" => {
             let operation = if action == "subtitle.burn" {
@@ -856,9 +1373,33 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
                 operation,
                 "gif" | "animated-webp" | "thumbnail" | "contact-sheet"
             ) {
-                push(&mut args, &["-c:v", "libx264", "-crf", "22"]);
-                if operation != "remove-audio" {
-                    push(&mut args, &["-c:a", "aac", "-b:a", "160k"]);
+                let can_copy = matches!(operation, "trim" | "remove-audio" | "replace-audio")
+                    && req
+                        .options
+                        .get("smartCopy")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true);
+                if can_copy {
+                    push(&mut args, &["-c:v", "copy"]);
+                    if operation == "replace-audio" {
+                        push(&mut args, &["-c:a", "aac", "-b:a", "160k"]);
+                    } else if operation != "remove-audio" {
+                        push(&mut args, &["-c:a", "copy"]);
+                    }
+                } else {
+                    let source_hdr = infos.first().is_some_and(|info| info.is_hdr);
+                    let preserve_hdr = source_hdr
+                        && opt_str(req, "hdrMode", "preserve") == "preserve"
+                        && !matches!(operation, "burn-subtitle" | "watermark");
+                    let codec = requested_codec(req, if preserve_hdr { "hevc" } else { "h264" });
+                    hardware_encoder = select_hardware_encoder(app, req, &codec)?;
+                    let encoder = hardware_encoder
+                        .as_deref()
+                        .unwrap_or_else(|| cpu_encoder(&codec));
+                    push_video_encoder(&mut args, encoder, "22", preserve_hdr);
+                    if operation != "remove-audio" {
+                        push(&mut args, &["-c:a", "aac", "-b:a", "160k"]);
+                    }
                 }
                 push(&mut args, &["-movflags", "+faststart"]);
             }
@@ -872,9 +1413,9 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
             let codec = match ext.as_str() {
                 "wav" => "pcm_s16le",
                 "flac" => "flac",
-                "aac" => "aac",
-                "m4a" => "aac",
+                "aac" | "m4a" => "aac",
                 "ogg" => "libvorbis",
+                "opus" => "libopus",
                 _ => "libmp3lame",
             };
             let stream = opt_u64(req, "streamIndex", 0);
@@ -1016,6 +1557,7 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
                 "flac" => "flac",
                 "aac" | "m4a" => "aac",
                 "ogg" => "libvorbis",
+                "opus" => "libopus",
                 _ => "libmp3lame",
             };
             push(&mut args, &["-vn", "-c:a", codec]);
@@ -1415,6 +1957,7 @@ pub async fn process_media_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
     #[test]
     fn parses_fractional_frame_rate() {
         assert!((parse_fps("30000/1001").unwrap() - 29.970).abs() < 0.01);
@@ -1431,6 +1974,31 @@ mod tests {
         let filter = build_resize_filter(&req);
         assert!(filter.contains("force_original_aspect_ratio=decrease"));
         assert!(filter.contains("pad="));
+    }
+
+    #[test]
+    fn smart_copy_respects_real_container_codec_rules() {
+        assert!(container_accepts("mp4", Some("hevc"), Some("aac")));
+        assert!(container_accepts("webm", Some("av1"), Some("opus")));
+        assert!(!container_accepts("mp4", Some("vp9"), Some("opus")));
+        assert!(!container_accepts("webm", Some("h264"), Some("aac")));
+    }
+
+    #[test]
+    fn hdr_metadata_detects_pq_hlg_and_bt2020() {
+        assert_eq!(
+            detect_hdr_kind(&json!({"color_transfer": "smpte2084"})).as_deref(),
+            Some("HDR10 / PQ")
+        );
+        assert_eq!(
+            detect_hdr_kind(&json!({"color_transfer": "arib-std-b67"})).as_deref(),
+            Some("HLG")
+        );
+        assert_eq!(
+            detect_hdr_kind(&json!({"color_primaries": "bt2020"})).as_deref(),
+            Some("BT.2020")
+        );
+        assert!(detect_hdr_kind(&json!({"color_primaries": "bt709"})).is_none());
     }
     #[test]
     fn photo_video_builds_transition_and_motion_graph() {
@@ -1455,7 +2023,7 @@ mod tests {
                 "transitionDuration": 0.4
             }),
         };
-        let prepared = prepare_photo_video(&req).unwrap();
+        let prepared = prepare_photo_video(None, &req).unwrap();
         let args = prepared
             .args
             .iter()
@@ -1466,5 +2034,145 @@ mod tests {
         assert!(args.contains("zoompan=z=1.08"));
         assert!(args.contains("xfade=transition=dissolve"));
         assert!(args.contains("concat=n=1:v=0:a=1[aout]"));
+    }
+
+    #[test]
+    fn smart_montage_renders_mixed_draft() {
+        let ffmpeg =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/tools/ffmpeg/ffmpeg.exe");
+        let ffprobe =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/tools/ffmpeg/ffprobe.exe");
+        if !ffmpeg.is_file() || !ffprobe.is_file() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("photo.bmp");
+        let video = dir.path().join("video.mp4");
+        let music = dir.path().join("music.wav");
+        let output = dir.path().join("smart.mp4");
+        assert!(
+            Command::new(&ffmpeg)
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=320x180:d=1",
+                    "-frames:v",
+                    "1"
+                ])
+                .arg(&photo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            Command::new(&ffmpeg)
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=320x180:r=30:d=3",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p"
+                ])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            Command::new(&ffmpeg)
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=660:duration=5",
+                    "-c:a",
+                    "pcm_s16le"
+                ])
+                .arg(&music)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let timeline = vec![
+            MontageClip {
+                id: "p".into(),
+                source: photo.to_string_lossy().into_owned(),
+                kind: "photo".into(),
+                order: 0,
+                duration: 2.0,
+                source_in: 0.0,
+                source_out: 2.0,
+                transition: "cut".into(),
+                locked: false,
+                score: 0.8,
+                thumbnail_path: None,
+                suggested_ins: vec![],
+                reason: "test".into(),
+            },
+            MontageClip {
+                id: "v".into(),
+                source: video.to_string_lossy().into_owned(),
+                kind: "video".into(),
+                order: 1,
+                duration: 2.0,
+                source_in: 0.5,
+                source_out: 2.5,
+                transition: "crossfade".into(),
+                locked: false,
+                score: 0.8,
+                thumbnail_path: None,
+                suggested_ins: vec![0.5],
+                reason: "test".into(),
+            },
+        ];
+        let req = JobRequest {
+            job_id: "smart-render".into(),
+            action: "video.photo_video".into(),
+            inputs: vec![
+                photo.to_string_lossy().into_owned(),
+                video.to_string_lossy().into_owned(),
+                music.to_string_lossy().into_owned(),
+            ],
+            output: Some(output.to_string_lossy().into_owned()),
+            options: json!({
+                "timeline": timeline,
+                "musicPaths": [music.to_string_lossy().into_owned()],
+                "size": "320x180",
+                "fit": "fit",
+                "quality": "balanced",
+                "hardwareEncoder": "cpu",
+                "ffprobePath": ffprobe.to_string_lossy().into_owned()
+            }),
+        };
+        let prepared = prepare_photo_video(None, &req).unwrap();
+        assert!(
+            Command::new(&ffmpeg)
+                .args(&prepared.args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(prepared.output.is_file());
+        let info = inspect_media_sync(&ffprobe, &prepared.output).unwrap();
+        assert!(info.duration > 3.0);
+        assert_eq!(info.video_codec.as_deref(), Some("h264"));
     }
 }

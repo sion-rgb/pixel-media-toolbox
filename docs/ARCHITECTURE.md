@@ -28,4 +28,4 @@ Native Rust modules handle subtitle parsing/serialization, OpenCC conversion, en
 
 ## Runtime resources
 
-FFmpeg, FFprobe, ExifTool, yt-dlp, Deno, qpdf and PDFium are embedded into Tauri installers under app resources. Source checkouts fetch the pinned, hash-verified packages using `scripts/fetch-tools.ps1` because binary resources exceed normal GitHub source limits.
+FFmpeg, FFprobe, ExifTool, yt-dlp, Deno, qpdf, PDFium and Tesseract data are shipped beside the executable in the Full Offline portable `resources` directory. Source checkouts fetch pinned, hash-verified packages using `scripts/fetch-tools.ps1` because binary resources exceed normal GitHub source limits.

@@ -83,7 +83,7 @@ try {
 } finally { Pop-Location }
 
 $Report = @(
-  "Pixel Media Toolbox v1.2 PDF smoke test: PASS"
+  "Pixel Media Toolbox v1.3 PDF smoke test: PASS"
   "Merge: 2 + 10 pages -> 12 pages"
   "Compress image-heavy: $((Get-Item $ImageHeavy).Length) -> $((Get-Item $CompressedImage).Length) bytes"
   "Compress text-heavy: $((Get-Item $TextHeavy).Length) -> $((Get-Item $CompressedText).Length) bytes"

@@ -43,7 +43,7 @@ $Mp3Probe = (& $Ffprobe -v error -show_entries format=format_name,duration -of j
 if ($LASTEXITCODE -ne 0 -or [double]$Mp4Probe.format.duration -le 0 -or [double]$Mp3Probe.format.duration -le 0) { throw "FFprobe validation failed." }
 
 $Report = @(
-  "Pixel Media Toolbox v1.2 download smoke test: PASS"
+  "Pixel Media Toolbox v1.3 download smoke test: PASS"
   "YouTube authorized source: $Metadata"
   "Second platform: Internet Archive / ArchiveOrg metadata PASS"
   "MP4: $((Get-Item -LiteralPath $Mp4).Length) bytes, $($Mp4Probe.format.duration)s"
