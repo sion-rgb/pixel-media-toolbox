@@ -107,13 +107,31 @@ pub struct MontageClip {
     pub duration: f64,
     pub source_in: f64,
     pub source_out: f64,
+    #[serde(default)]
+    pub source_duration: f64,
+    #[serde(default = "default_montage_speed")]
+    pub speed: f64,
+    #[serde(default)]
+    pub volume: f64,
+    #[serde(default = "default_montage_motion")]
+    pub motion: String,
     pub transition: String,
+    #[serde(default)]
+    pub transition_duration: f64,
     pub locked: bool,
     pub score: f64,
     pub thumbnail_path: Option<String>,
     #[serde(default)]
     pub suggested_ins: Vec<f64>,
     pub reason: String,
+}
+
+fn default_montage_speed() -> f64 {
+    1.0
+}
+
+fn default_montage_motion() -> String {
+    "auto".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

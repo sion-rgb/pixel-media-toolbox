@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import { categoryCopy, toolById, toolsFor } from "../data/tools";
+import { previewToolHelp } from "../data/pixieHelp";
 import type { HistoryItem, NavId } from "../types";
 import { DropZone } from "../components/DropZone";
 import { fileName } from "../utils/format";
@@ -39,6 +41,12 @@ export function HomePage({
   onNavigate: (id: NavId) => void;
   onQuickTool: (id: string) => void;
 }) {
+  const previewTimer = useRef<number>(undefined);
+  const preview = (id: string) => {
+    window.clearTimeout(previewTimer.current);
+    previewTimer.current = window.setTimeout(() => previewToolHelp(id), 520);
+  };
+  const cancelPreview = () => window.clearTimeout(previewTimer.current);
   return (
     <div className="page home-page">
       <header className="home-hero">
@@ -74,6 +82,10 @@ export function HomePage({
               <button
                 key={id}
                 onClick={() => onQuickTool(id)}
+                onPointerEnter={() => preview(id)}
+                onPointerLeave={cancelPreview}
+                onFocus={() => preview(id)}
+                onBlur={cancelPreview}
                 className={index < 2 ? "featured" : ""}
               >
                 <span className="quick-icon">{item.icon}</span>

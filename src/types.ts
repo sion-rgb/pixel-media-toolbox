@@ -218,7 +218,12 @@ export interface MontageClip {
   duration: number;
   sourceIn: number;
   sourceOut: number;
+  sourceDuration: number;
+  speed: number;
+  volume: number;
+  motion: "auto" | "zoom-in" | "zoom-out" | "pan-left" | "pan-right" | "still";
   transition: "cut" | "fade" | "crossfade" | "dissolve" | "slide";
+  transitionDuration: number;
   locked: boolean;
   score: number;
   thumbnailPath?: string;

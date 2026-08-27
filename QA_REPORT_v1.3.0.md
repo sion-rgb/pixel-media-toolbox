@@ -1,6 +1,6 @@
 # Pixel Media Toolbox v1.3.0 QA Report
 
-Date: 2026-08-26  
+Date: 2026-08-27
 Platform: Windows 11 x64
 
 ## Result
@@ -11,8 +11,8 @@ Platform: Windows 11 x64
 
 | Check | Result |
 | --- | --- |
-| TypeScript type-check + Vite production build | PASS — 51 modules, 362.89 kB JS / 55.81 kB CSS before gzip |
-| Vitest | PASS — 1/1 |
+| TypeScript type-check + Vite production build | PASS — 53 modules, 406.09 kB JS / 66.65 kB CSS before gzip |
+| Vitest | PASS — 2 files / 3 tests, including complete three-language PIXIE coverage for every registered tool |
 | Rust library tests | PASS — 29/29; one existing generated-fixture PDF acceptance test ignored by its test annotation |
 | Smart Montage local analysis | PASS — actual generated photo/video/music, low-resolution sampling, cache hit and editable draft |
 | Smart Montage render | PASS — actual mixed photo/video/music timeline rendered and probed as H.264 MP4 |
@@ -33,6 +33,8 @@ Clippy was not available in the installed Rust toolchain. `cargo fmt --check`, c
 - Performance settings display runtime-tested hardware behavior. With no successful GPU encoder initialization on this machine, no false NVIDIA/Intel/AMD capability was shown.
 - Traditional Chinese, English and Japanese switched immediately and the relevant settings and runtime-capability text updated.
 - PIXIE remained in the existing visual system and rendered its local states without introducing chat or network behavior.
+- PIXIE displayed the exact Smart Montage explanation on tool entry, and the contextual Smart Montage Style `?` control replaced it with the correct option explanation.
+- Exact-tool and option guidance was verified in Traditional Chinese, English and Japanese with readable CJK/system fonts and no help modal.
 
 ## Packaged offline runtime
 
@@ -50,7 +52,7 @@ The packaged directory was launched directly. Its adjacent runtime binaries were
 
 | Artifact | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `Pixel-Media-Toolbox-Windows-Full-Offline-1.3.0.zip` | 263,524,498 | `9f9466c8ea2897801deab1f9bd30aaae30c483739c37fe09a91227dc7b6972c0` |
+| `Pixel-Media-Toolbox-Windows-Full-Offline-1.3.0.zip` | 263,548,157 | `489ee95af4199127f9d873460406b7943d9c7128f2c8fc0f95c3e6e83d6bf1f7` |
 
 The archive is the only application distribution. `SHA256SUMS-v1.3.0.txt` is a verification sidecar, not a second package.
 

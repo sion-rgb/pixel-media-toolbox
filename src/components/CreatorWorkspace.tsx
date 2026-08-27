@@ -15,6 +15,7 @@ import { DropZone } from "./DropZone";
 import { fileName } from "../utils/format";
 import { localized, t, toolDescription, toolTitle } from "../i18n";
 import { SmartMontageWorkspace } from "./SmartMontageWorkspace";
+import { PixieHelpButton } from "./PixieHelpButton";
 
 type Props = {
   tool: ToolDefinition;
@@ -461,7 +462,7 @@ function CreatorWorkflowWorkspace({
           <div className="controls-panel">
             {tool.id.includes("pptx") && (
               <label className="control">
-                <span>{l("輸出模式", "OUTPUT MODE", "出力モード")}</span>
+                <span>{l("輸出模式", "OUTPUT MODE", "出力モード")} <PixieHelpButton optionId={tool.id === "document.pdf_to_pptx" ? "pdf-pptx-modes" : "html-pptx-modes"} label="OUTPUT MODE"/></span>
                 <Segments
                   value={String(options.mode)}
                   onChange={(mode) => patch({ mode })}
@@ -533,7 +534,7 @@ function CreatorWorkflowWorkspace({
             {tool.id === "document.ocr" && (
               <>
                 <label className="control">
-                  <span>{l("輸出", "OUTPUT", "出力")}</span>
+                  <span>{l("輸出", "OUTPUT", "出力")} <PixieHelpButton optionId={String(options.ocrOutput) === "searchable-pdf" ? "searchable-pdf" : "ocr"} label="OCR OUTPUT"/></span>
                   <Segments
                     value={String(options.ocrOutput)}
                     onChange={(ocrOutput) => patch({ ocrOutput })}
@@ -598,7 +599,7 @@ function CreatorWorkflowWorkspace({
                   />
                 </label>
                 <label className="control">
-                  <span>{l("圖片配合", "IMAGE FIT", "画像フィット")}</span>
+                  <span>{l("圖片配合", "IMAGE FIT", "画像フィット")} <PixieHelpButton optionId={String(options.fit) === "blur" ? "blur-background" : String(options.fit)} label="IMAGE FIT"/></span>
                   <Segments
                     value={String(options.fit)}
                     onChange={(fit) => patch({ fit })}
@@ -797,7 +798,7 @@ function CreatorWorkflowWorkspace({
             )}
             {tool.id === "subtitle.qc" && (
               <div className="preset-card">
-                <b>SUBTITLE QC</b>
+                <b>SUBTITLE QC <PixieHelpButton optionId="subtitle-qc" label="SUBTITLE QC"/></b>
                 <span>
                   {l(
                     "偵測重疊、過長行、閱讀速度、無效時間與空白字幕。",
@@ -845,7 +846,7 @@ function CreatorWorkflowWorkspace({
             )}
             {tool.id === "image.privacy_clean" && (
               <label className="control">
-                <span>{l("清理範圍", "CLEANING", "削除範囲")}</span>
+                <span>{l("清理範圍", "CLEANING", "削除範囲")} <PixieHelpButton optionId="privacy-clean" label="PRIVACY CLEAN"/></span>
                 <Segments
                   value={String(options.metadataAction || "removeAll")}
                   onChange={(metadataAction) => patch({ metadataAction })}

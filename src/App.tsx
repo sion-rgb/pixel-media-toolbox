@@ -287,6 +287,7 @@ function App() {
       />
       <Assistant
         active={active}
+        activeToolId={selectedTool?.id || (active === "download" ? "download.media" : undefined)}
         files={files}
         jobs={queue.jobs}
         settings={settings}

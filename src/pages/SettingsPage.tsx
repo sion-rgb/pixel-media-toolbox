@@ -1,6 +1,7 @@
 import { chooseFolder, chooseFiles } from "../services/bridge";
 import type { AppSettings, ToolStatus } from "../types";
 import { localized, t } from "../i18n";
+import { PixieHelpButton } from "../components/PixieHelpButton";
 
 function Toggle({
   value,
@@ -265,7 +266,7 @@ export function SettingsPage({
             </div>
           </header>
           <div className="setting-row">
-            <label>HARDWARE ACCELERATION</label>
+            <label>HARDWARE ACCELERATION <PixieHelpButton optionId="hardware-acceleration" label="HARDWARE ACCELERATION"/></label>
             <select
               value={settings.hardwareAcceleration}
               onChange={(e) => patch({ hardwareAcceleration: e.target.value })}

@@ -6,6 +6,7 @@ import type { AppSettings, PdfInfo, ToolDefinition } from "../types";
 import { fileName, formatBytes } from "../utils/format";
 import { DropZone } from "./DropZone";
 import { localized, t, toolDescription, toolTitle } from "../i18n";
+import { PixieHelpButton } from "./PixieHelpButton";
 
 type PageItem = { key: string; page: number; rotation: number };
 
@@ -517,7 +518,7 @@ export function PdfWorkspace({
                 </label>
                 {pageSize === "a4" && (
                   <label className="control">
-                    <span>IMAGE PLACEMENT</span>
+                    <span>IMAGE PLACEMENT <PixieHelpButton optionId={imageMode} label="IMAGE PLACEMENT"/></span>
                     <Segments
                       value={imageMode}
                       onChange={setImageMode}

@@ -846,13 +846,15 @@ fn prepare_smart_montage(
             args.push(clip.source.clone().into());
             source_infos.push(None);
         } else {
+            let source_span = (clip.source_out - clip.source_in)
+                .max(clip.duration.max(0.3) * clip.speed.clamp(0.5, 4.0));
             push(
                 &mut args,
                 &[
                     "-ss",
                     &clip.source_in.max(0.0).to_string(),
                     "-t",
-                    &clip.duration.max(0.3).to_string(),
+                    &source_span.to_string(),
                     "-i",
                 ],
             );
@@ -874,6 +876,27 @@ fn prepare_smart_montage(
             .all(|info| info.as_ref().is_some_and(|value| value.is_hdr));
     let preserve_hdr = opt_str(req, "hdrMode", "preserve") == "preserve" && all_video_hdr;
     let fit = opt_str(req, "fit", "blur");
+    let transition_duration = |clip: &MontageClip| {
+        let automatic = match clip.transition.as_str() {
+            "cut" => 0.04,
+            "slide" => 0.35_f64.min(clip.duration / 3.0),
+            "dissolve" => 0.45_f64.min(clip.duration / 3.0),
+            "fade" => 0.40_f64.min(clip.duration / 3.0),
+            _ => 0.40_f64.min(clip.duration / 3.0),
+        };
+        if clip.transition_duration > 0.0 {
+            clip.transition_duration.clamp(0.04, clip.duration / 3.0)
+        } else {
+            automatic
+        }
+    };
+    let mut clip_starts = vec![0.0];
+    let mut preview_duration = timeline[0].duration.max(0.3);
+    for clip in timeline.iter().skip(1) {
+        let overlap = transition_duration(clip);
+        clip_starts.push((preview_duration - overlap).max(0.0));
+        preview_duration += clip.duration.max(0.3) - overlap;
+    }
     let mut filters = String::new();
     for (index, clip) in timeline.iter().enumerate() {
         let mut chain = String::new();
@@ -896,21 +919,62 @@ fn prepare_smart_montage(
         }
         if clip.kind == "photo" {
             let frames = (clip.duration.max(0.3) * 30.0).round();
-            if index % 3 == 0 {
-                chain.push_str(&format!(
+            let motion = if clip.motion == "auto" {
+                match index % 4 {
+                    0 => "zoom-in",
+                    1 => "zoom-out",
+                    2 => "pan-left",
+                    _ => "pan-right",
+                }
+            } else {
+                clip.motion.as_str()
+            };
+            match motion {
+                "zoom-in" => chain.push_str(&format!(
                     ",zoompan=z='min(zoom+0.00035,1.06)':d={frames}:s={width}x{height}:fps=30"
-                ));
-            } else if index % 3 == 1 {
-                chain.push_str(&format!(
+                )),
+                "zoom-out" => chain.push_str(&format!(
                     ",zoompan=z='if(eq(on,1),1.06,max(1.0,zoom-0.00035))':d={frames}:s={width}x{height}:fps=30"
-                ));
+                )),
+                "pan-left" => chain.push_str(&format!(
+                    ",zoompan=z=1.06:x='(iw-iw/zoom)*(1-on/{frames})':y='(ih-ih/zoom)/2':d={frames}:s={width}x{height}:fps=30"
+                )),
+                "pan-right" => chain.push_str(&format!(
+                    ",zoompan=z=1.06:x='(iw-iw/zoom)*(on/{frames})':y='(ih-ih/zoom)/2':d={frames}:s={width}x{height}:fps=30"
+                )),
+                _ => {}
             }
         }
+        let speed_filter = if clip.kind == "video" {
+            format!("setpts=(PTS-STARTPTS)/{},", clip.speed.clamp(0.5, 4.0))
+        } else {
+            "setpts=PTS-STARTPTS,".into()
+        };
         filters.push_str(&format!(
-            "[{index}:v]{chain},trim=duration={},setpts=PTS-STARTPTS,setsar=1,fps=30,format={}[v{index}];",
+            "[{index}:v]{chain},trim=duration={},{speed_filter}setsar=1,fps=30,format={}[v{index}];",
             clip.duration.max(0.3),
             if preserve_hdr { "yuv420p10le" } else { "yuv420p" }
         ));
+    }
+    let mut clip_audio_labels = Vec::new();
+    for (index, clip) in timeline.iter().enumerate() {
+        let has_audio = source_infos
+            .get(index)
+            .and_then(Option::as_ref)
+            .and_then(|info| info.audio_codec.as_ref())
+            .is_some();
+        if clip.kind != "video" || !has_audio || clip.volume <= 0.001 {
+            continue;
+        }
+        let label = format!("clipaudio{index}");
+        let start_ms = (clip_starts[index] * 1000.0).round() as u64;
+        filters.push_str(&format!(
+            "[{index}:a]asetpts=PTS-STARTPTS,atempo={},volume={},atrim=0:{},adelay={start_ms}:all=1[{label}];",
+            clip.speed.clamp(0.5, 4.0),
+            clip.volume.clamp(0.0, 1.5),
+            clip.duration.max(0.3)
+        ));
+        clip_audio_labels.push(label);
     }
     let mut previous = "v0".to_string();
     let mut visible_duration = timeline[0].duration.max(0.3);
@@ -918,13 +982,13 @@ fn prepare_smart_montage(
         filters.push_str("[v0]null[vout];");
     } else {
         for (index, clip) in timeline.iter().enumerate().skip(1) {
-            let (transition, transition_duration) = match clip.transition.as_str() {
-                "cut" => ("fade", 0.04),
-                "slide" => ("slideleft", 0.35_f64.min(clip.duration / 3.0)),
-                "dissolve" => ("dissolve", 0.45_f64.min(clip.duration / 3.0)),
-                "fade" => ("fadeblack", 0.40_f64.min(clip.duration / 3.0)),
-                _ => ("fade", 0.40_f64.min(clip.duration / 3.0)),
+            let transition = match clip.transition.as_str() {
+                "slide" => "slideleft",
+                "dissolve" => "dissolve",
+                "fade" => "fadeblack",
+                _ => "fade",
             };
+            let transition_duration = transition_duration(clip);
             let offset = (visible_duration - transition_duration).max(0.0);
             let label = format!("mx{index}");
             filters.push_str(&format!(
@@ -942,7 +1006,7 @@ fn prepare_smart_montage(
         .count();
     if usable_music == 1 {
         filters.push_str(&format!(
-            "[{music_start}:a]atrim=0:{visible_duration},asetpts=PTS-STARTPTS,afade=t=out:st={}:d=1[aout];",
+            "[{music_start}:a]atrim=0:{visible_duration},asetpts=PTS-STARTPTS,afade=t=out:st={}:d=1[musicbed];",
             (visible_duration - 1.0).max(0.0)
         ));
     } else if usable_music > 1 {
@@ -950,15 +1014,34 @@ fn prepare_smart_montage(
             filters.push_str(&format!("[{}:a]", music_start + index));
         }
         filters.push_str(&format!(
-            "concat=n={usable_music}:v=0:a=1,atrim=0:{visible_duration},asetpts=PTS-STARTPTS,afade=t=out:st={}:d=1[aout];",
+            "concat=n={usable_music}:v=0:a=1,atrim=0:{visible_duration},asetpts=PTS-STARTPTS,afade=t=out:st={}:d=1[musicbed];",
             (visible_duration - 1.0).max(0.0)
         ));
+    }
+    let has_audio_out = usable_music > 0 || !clip_audio_labels.is_empty();
+    if has_audio_out {
+        let mut labels = Vec::new();
+        if usable_music > 0 {
+            labels.push("musicbed".to_string());
+        }
+        labels.extend(clip_audio_labels);
+        if labels.len() == 1 {
+            filters.push_str(&format!("[{}]anull[aout];", labels[0]));
+        } else {
+            for label in &labels {
+                filters.push_str(&format!("[{label}]"));
+            }
+            filters.push_str(&format!(
+                "amix=inputs={}:duration=first:normalize=0,alimiter=limit=0.95[aout];",
+                labels.len()
+            ));
+        }
     }
     if filters.ends_with(';') {
         filters.pop();
     }
     push(&mut args, &["-filter_complex", &filters, "-map", "[vout]"]);
-    if usable_music > 0 {
+    if has_audio_out {
         push(
             &mut args,
             &["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"],
@@ -2080,10 +2163,17 @@ mod tests {
                     "lavfi",
                     "-i",
                     "testsrc2=s=320x180:r=30:d=3",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=330:duration=3",
                     "-c:v",
                     "libx264",
                     "-pix_fmt",
-                    "yuv420p"
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-shortest"
                 ])
                 .arg(&video)
                 .status()
@@ -2118,7 +2208,12 @@ mod tests {
                 duration: 2.0,
                 source_in: 0.0,
                 source_out: 2.0,
+                source_duration: 0.0,
+                speed: 1.0,
+                volume: 0.0,
+                motion: "pan-right".into(),
                 transition: "cut".into(),
+                transition_duration: 0.0,
                 locked: false,
                 score: 0.8,
                 thumbnail_path: None,
@@ -2130,10 +2225,15 @@ mod tests {
                 source: video.to_string_lossy().into_owned(),
                 kind: "video".into(),
                 order: 1,
-                duration: 2.0,
-                source_in: 0.5,
-                source_out: 2.5,
+                duration: 5.0 / 3.0,
+                source_in: 0.25,
+                source_out: 2.75,
+                source_duration: 3.0,
+                speed: 1.5,
+                volume: 0.35,
+                motion: "auto".into(),
                 transition: "crossfade".into(),
+                transition_duration: 0.25,
                 locked: false,
                 score: 0.8,
                 thumbnail_path: None,
@@ -2174,5 +2274,6 @@ mod tests {
         let info = inspect_media_sync(&ffprobe, &prepared.output).unwrap();
         assert!(info.duration > 3.0);
         assert_eq!(info.video_codec.as_deref(), Some("h264"));
+        assert_eq!(info.audio_codec.as_deref(), Some("aac"));
     }
 }

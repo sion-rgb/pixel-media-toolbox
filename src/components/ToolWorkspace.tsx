@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import safeAreas from "../data/safe-areas.json";
@@ -28,6 +28,7 @@ import {
   formatTime,
 } from "../utils/format";
 import { localized, t, toolDescription, toolTitle } from "../i18n";
+import { PixieHelpButton } from "./PixieHelpButton";
 
 type Options = Record<string, string | number | boolean>;
 const formatOptions: Record<string, string[]> = {
@@ -208,7 +209,7 @@ function SelectField({
   values,
   onChange,
 }: {
-  label: string;
+  label: ReactNode;
   value: string;
   values: (string | { id: string; label: string })[];
   onChange: (value: string) => void;
@@ -806,7 +807,7 @@ export function ToolWorkspace({
                   values={["16:9", "9:16", "1:1", "4:5", "3:4"]}
                   onChange={(value) => set("ratio", value)}
                 />
-                <Segments
+                <div className="control"><span>FRAME FIT <PixieHelpButton optionId={String(options.mode) === "fill" ? "fill" : "fit"} label="FRAME FIT"/></span><Segments
                   value={String(options.mode)}
                   onChange={(value) => set("mode", value)}
                   values={[
@@ -814,7 +815,7 @@ export function ToolWorkspace({
                     { id: "fill", label: "FILL" },
                     { id: "crop", label: "CROP" },
                   ]}
-                />
+                /></div>
               </>
             )}
             {tool.id === "video.extract_frames" && (
@@ -1160,18 +1161,18 @@ export function ToolWorkspace({
                   {advanced && (
                     <div>
                       <SelectField
-                        label="CODEC"
+                        label={<>CODEC <PixieHelpButton optionId={String(options.codec || "auto") === "hevc" ? "hevc" : "codec"} label="VIDEO CODEC"/></>}
                         value={String(options.codec || "auto")}
                         values={["auto", "h264", "hevc", "av1", "vp9"]}
                         onChange={(value) => set("codec", value)}
                       />
                       <SelectField
-                        label={localized(
+                        label={<>{localized(
                           settings.language,
                           "HDR 處理",
                           "HDR HANDLING",
                           "HDR 処理",
-                        )}
+                        )} <PixieHelpButton optionId="hdr-sdr" label="HDR → SDR"/></>}
                         value={String(options.hdrMode || "preserve")}
                         values={[
                           {

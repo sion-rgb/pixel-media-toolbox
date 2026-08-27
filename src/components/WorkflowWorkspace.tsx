@@ -21,6 +21,7 @@ import type { EnqueueSpec } from "../hooks/useQueue";
 import { DropZone } from "./DropZone";
 import { fileName } from "../utils/format";
 import { localized, t, toolDescription, toolTitle } from "../i18n";
+import { PixieHelpButton } from "./PixieHelpButton";
 
 type Props = {
   tool: ToolDefinition;
@@ -186,6 +187,7 @@ export function WorkflowWorkspace({
       {tool.id === "workflow.recipes" ? (
         <div className="recipe-layout">
           <aside className="recipe-list">
+            <div className="workflow-help-row"><span>{l("可重用本機流程", "REUSABLE LOCAL FLOW", "再利用できるローカル処理")}</span><PixieHelpButton optionId="recipes" label="RECIPES"/></div>
             <button className="pixel-button primary" onClick={create}>
               + {l("建立配方", "CREATE RECIPE", "レシピ作成")}
             </button>
@@ -297,7 +299,7 @@ export function WorkflowWorkspace({
         <div className="watch-panel">
           <div className="watch-intro">
             <span>◉</span>
-            <h2>{l("監看資料夾", "WATCH FOLDER", "監視フォルダー")}</h2>
+            <h2>{l("監看資料夾", "WATCH FOLDER", "監視フォルダー")} <PixieHelpButton optionId="watch-folder" label="WATCH FOLDER"/></h2>
             <p>
               {l(
                 "預設停用。只在 Pixel Media Toolbox 開啟時監看，並使用已儲存配方。",

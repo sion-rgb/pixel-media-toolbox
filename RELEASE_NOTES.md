@@ -3,12 +3,15 @@
 ## Highlights
 
 - Smart Montage mixes photos, videos and multiple music tracks, performs local beat/energy and visual-quality analysis, then presents an editable draft before render.
-- Four montage styles, fixed/custom target lengths, draggable timeline, source in/out points, replacement, transitions, suggested in-points and lock-preserving regeneration.
+- Quik-style Smart Montage editor with a large preview, beat waveform, strong-beat markers, playhead and horizontal draggable thumbnail timeline.
+- Visual trim handles, clip selection/reorder/add/replace/delete, video speed and volume, photo duration and motion, contextual transitions, Try Another Moment and lock-preserving REMIX.
 - Actual runtime initialization probes for NVIDIA NVENC, Intel Quick Sync and AMD AMF H.264/HEVC/AV1 encoders; AUTO chooses only a working encoder and failed GPU work retries once on CPU.
 - Hardware encoding across relevant video tools, safe hybrid decoding, codec-aware stream-copy/remux paths and CPU fallback.
 - Expanded containers/codecs, HEIC-family gated input, Opus output and HDR/10-bit metadata with preserve or tone-map handling.
 - Adaptive image concurrency plus low-resolution, signature-cached montage analysis.
-- Traditional Chinese, English and Japanese coverage for the new workflow and five new PIXIE work states.
+- PIXIE now explains the exact active tool, not only its category, with concise Traditional Chinese, English and Japanese guidance for every application tool.
+- Small contextual `?` controls explain Smart Montage styles, codecs, HDR → SDR, GPU acceleration, image fitting, OCR/searchable PDF, subtitle QC, Privacy Clean, Recipes, Watch Folder and PDF/HTML presentation modes.
+- Deterministic local message priority keeps errors and processing visible, then returns to the relevant tool explanation without any AI API, chatbot input or cloud call.
 
 ## Compatibility and safety
 
