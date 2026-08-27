@@ -202,6 +202,8 @@ export interface ToolStatus {
   hardwareEncoders: string[];
   hardwareCapabilities: HardwareCapability[];
   hardwareDecoders: string[];
+  hardwareDevices: HardwareDevice[];
+  scheduler: HardwareSchedulerStatus;
 }
 export interface HardwareCapability {
   id: string;
@@ -209,6 +211,46 @@ export interface HardwareCapability {
   vendor: string;
   codec: string;
   usable: boolean;
+  deviceId: string;
+  encoderAvailable: boolean;
+  initializationStatus: "ready" | "failed" | "available" | "unavailable";
+  probeMs?: number;
+}
+export interface HardwareCodecCapability {
+  codec: string;
+  decoder: string;
+  decodeStatus: "ready" | "available" | "failed" | "unavailable";
+  encoder: string;
+  encoderAvailable: boolean;
+  encodeStatus: "ready" | "available" | "failed" | "unavailable";
+  probeMs?: number;
+}
+export interface HardwareDevice {
+  id: string;
+  name: string;
+  vendor: "NVIDIA" | "Intel" | "AMD" | "CPU" | string;
+  kind: "gpu" | "cpu";
+  index: number;
+  selectionSupported: boolean;
+  status: "ready" | "detected";
+  currentRole: string;
+  runningJobs: number;
+  capacity: number;
+  capabilities: HardwareCodecCapability[];
+}
+export interface HardwareAssignment {
+  jobId: string;
+  deviceId: string;
+  deviceName: string;
+  codec: string;
+  taskType: string;
+  role: string;
+}
+export interface HardwareSchedulerStatus {
+  mode: string;
+  availableSlots: number;
+  busyAssignments: number;
+  assignments: HardwareAssignment[];
 }
 export interface MontageClip {
   id: string;
@@ -250,6 +292,7 @@ export interface MontageAnalysisResult {
   targetDuration: number;
   estimatedDuration: number;
   concurrency: number;
+  hardwareRoles: string[];
 }
 export interface PaletteColor {
   hex: string;

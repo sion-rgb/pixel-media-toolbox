@@ -1,4 +1,8 @@
-# Pixel Media Toolbox v1.3.0 — Smart Media Edition
+# Pixel Media Toolbox — Release Notes
+
+The current public release is **v1.3.1 — Smart Media Edition**. See [RELEASE_NOTES_v1.3.1.md](RELEASE_NOTES_v1.3.1.md) for the full product-facing release page, final packaged-app screenshots, checksum, tested hardware status and known limitations.
+
+## Historical v1.3.0 notes
 
 ## Windows Full Offline Edition
 

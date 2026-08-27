@@ -85,6 +85,8 @@ pub struct ToolStatus {
     pub hardware_encoders: Vec<String>,
     pub hardware_capabilities: Vec<HardwareCapability>,
     pub hardware_decoders: Vec<String>,
+    pub hardware_devices: Vec<HardwareDevice>,
+    pub scheduler: HardwareSchedulerStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,6 +97,58 @@ pub struct HardwareCapability {
     pub vendor: String,
     pub codec: String,
     pub usable: bool,
+    pub device_id: String,
+    pub encoder_available: bool,
+    pub initialization_status: String,
+    pub probe_ms: Option<u128>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareCodecCapability {
+    pub codec: String,
+    pub decoder: String,
+    pub decode_status: String,
+    pub encoder: String,
+    pub encoder_available: bool,
+    pub encode_status: String,
+    pub probe_ms: Option<u128>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareDevice {
+    pub id: String,
+    pub name: String,
+    pub vendor: String,
+    pub kind: String,
+    pub index: usize,
+    pub selection_supported: bool,
+    pub status: String,
+    pub current_role: String,
+    pub running_jobs: usize,
+    pub capacity: usize,
+    pub capabilities: Vec<HardwareCodecCapability>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareAssignment {
+    pub job_id: String,
+    pub device_id: String,
+    pub device_name: String,
+    pub codec: String,
+    pub task_type: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareSchedulerStatus {
+    pub mode: String,
+    pub available_slots: usize,
+    pub busy_assignments: usize,
+    pub assignments: Vec<HardwareAssignment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,6 +218,12 @@ pub struct MontageAnalysisRequest {
     pub ffmpeg_path: String,
     #[serde(default)]
     pub ffprobe_path: String,
+    #[serde(default = "default_hardware_acceleration")]
+    pub hardware_acceleration: String,
+}
+
+fn default_hardware_acceleration() -> String {
+    "auto".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,6 +237,7 @@ pub struct MontageAnalysisResult {
     pub target_duration: f64,
     pub estimated_duration: f64,
     pub concurrency: usize,
+    pub hardware_roles: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

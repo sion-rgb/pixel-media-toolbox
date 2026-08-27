@@ -4115,3 +4115,36 @@ textarea {
   .montage-film-add { flex-basis: 7.4rem; }
   .clip-advanced-grid { grid-template-columns: 1fr; }
 }
+
+.hardware-diagnostics { border-top: 1px solid var(--line); padding-top: 1rem; display: grid; gap: .85rem; }
+.hardware-diagnostics > header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.hardware-diagnostics > header > div { display: grid; gap: .25rem; }
+.hardware-diagnostics > header small,
+.hardware-diagnostic-note { font-family: system-ui, "Microsoft JhengHei", "Yu Gothic UI", sans-serif; line-height: 1.55; color: var(--muted); }
+.hardware-device-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: .75rem; }
+.hardware-device { border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 92%, black); padding: .85rem; display: grid; gap: .7rem; }
+.hardware-device.ready { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.hardware-device > header { display: flex; justify-content: space-between; gap: .75rem; }
+.hardware-device > header > div { display: grid; gap: .2rem; }
+.hardware-device > header strong,
+.hardware-device > header small,
+.hardware-device p,
+.hardware-codecs span,
+.hardware-codecs small { font-family: system-ui, "Microsoft JhengHei", "Yu Gothic UI", sans-serif; }
+.hardware-device > header strong { font-size: .98rem; }
+.hardware-device > header small { color: var(--muted); }
+.hardware-device > header > span { color: var(--accent); font-size: .66rem; letter-spacing: .08em; }
+.hardware-device.detected > header > span { color: #f1c66a; }
+.hardware-device p { margin: 0; display: flex; align-items: center; gap: .55rem; font-size: .74rem; }
+.hardware-device p b { color: var(--muted); font-size: .62rem; }
+.hardware-device p em { margin-left: auto; color: var(--accent); font-style: normal; }
+.hardware-codecs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
+.hardware-codecs > div { border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); padding: .55rem; display: grid; gap: .35rem; min-width: 0; }
+.hardware-codecs b { font-size: .64rem; line-height: 1.3; }
+.hardware-codecs span { display: flex; justify-content: space-between; gap: .35rem; font-size: .58rem; color: var(--muted); }
+.hardware-codecs i { font-style: normal; color: var(--muted); }
+.hardware-codecs i.ready { color: var(--accent); }
+.hardware-codecs i.failed { color: #ff7777; }
+.hardware-codecs i.available { color: #8bc6ff; }
+.hardware-codecs small { color: #ff7777; font-size: .52rem; line-height: 1.35; }
+@media (max-width: 900px) { .hardware-codecs { grid-template-columns: 1fr; } }

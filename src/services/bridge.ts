@@ -74,7 +74,8 @@ export const inspectMedia = (path: string, ffprobePath = "") =>
     path,
     ffprobePath: ffprobePath || null,
   });
-export const detectTools = () => invoke<ToolStatus>("detect_tools");
+export const detectTools = (refresh = false) =>
+  invoke<ToolStatus>("detect_tools", { refresh });
 export const analyzeSmartMontage = (request: {
   media: string[];
   music: string[];
@@ -83,6 +84,7 @@ export const analyzeSmartMontage = (request: {
   lockedClips: MontageClip[];
   ffmpegPath?: string;
   ffprobePath?: string;
+  hardwareAcceleration?: string;
 }) => invoke<MontageAnalysisResult>("analyze_smart_montage", { request });
 export const readMetadata = (path: string, exiftoolPath = "") =>
   invoke<Record<string, unknown>>("read_metadata", {

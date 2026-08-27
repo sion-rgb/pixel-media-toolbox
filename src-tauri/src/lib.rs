@@ -2,6 +2,7 @@ mod design;
 mod document;
 mod download;
 mod duplicates;
+mod hardware;
 mod media;
 mod montage;
 mod paths;

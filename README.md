@@ -1,4 +1,4 @@
-# Pixel Media Toolbox v1.3
+# Pixel Media Toolbox v1.3.1
 
 **Smart Media Edition — fast, local, private creator utilities for Windows 11 x64.**
 
@@ -8,15 +8,40 @@ Pixel Media Toolbox turns common media and document chores into a consistent flo
 
 The main interface is available in Traditional Chinese, English and Japanese. Local media, PDF, OCR, subtitle and document jobs do not upload the user's files. Network access occurs only for explicitly requested public-media downloads, bounded website audits, or updater checks.
 
-## What is new in v1.3
+## What is new in v1.3.1
 
 - **Smart Montage / Photo Video 2.0:** mix photos, video and multiple music tracks; local beat/energy, motion, sharpness, exposure, black/frozen-frame and duplicate analysis creates an editable draft before export.
 - Auto, Energetic, Cinematic and Memories styles, target lengths, restrained transitions and Ken Burns motion. Reorder, trim, replace, remove, lock or regenerate clips while preserving locks.
-- **Hardware Acceleration 2.0:** AUTO exposes only NVIDIA NVENC, Intel Quick Sync or AMD AMF encoders that pass a real one-frame initialization test on the current computer. Any failed GPU job gets one safe CPU retry.
+- **Smart Multi-Hardware Scheduler:** `AUTO — USE ALL AVAILABLE HARDWARE` detects physical NVIDIA, Intel and AMD devices separately, distinguishes encoder presence from successful initialization, and distributes independent jobs by capability and current scheduler load.
+- A single final stream still uses one consistent encoder. Compatible hardware may instead assist same-device decoding, low-resolution Smart Montage sampling, parallel queue work or another independent encode; failed hardware paths retry another compatible device before CPU fallback.
 - GPU encoding now covers conversion, compression, resize, Quick Edit, subtitle burn-in, Smart Montage and incompatible merges. Compatible remux, fast trim and metadata-safe paths use stream copy instead.
 - HDR10/PQ, HLG, BT.2020 and 10-bit metadata inspection, HDR preservation for suitable HEVC workflows and explicit HDR-to-SDR tone mapping.
 - Adaptive lightweight-image concurrency, low-resolution analysis samples and signature-keyed montage cache.
-- New PIXIE states for music analysis, media analysis, draft readiness, GPU work and export.
+- PIXIE explains every exact tool and unfamiliar options in Traditional Chinese, English and Japanese using predefined local guidance with no chatbot or cloud API.
+
+## Final v1.3.1 interface
+
+These screenshots were captured from the packaged Windows Full Offline application used for release verification.
+
+### Smart Montage — automatic editing first
+
+![Smart Montage editor with large preview, music waveform, beat markers and horizontal clip strip](docs/screenshots/v1.3.1/smart-montage-editor.png)
+
+### Visual fine-tuning
+
+![Selected video clip with visual trim handles and contextual clip controls](docs/screenshots/v1.3.1/smart-montage-trim.png)
+
+### PIXIE contextual guide
+
+![PIXIE explaining the exact Smart Montage tool](docs/screenshots/v1.3.1/pixie-tool-help.png)
+
+![PIXIE explaining Smart Multi-Hardware Scheduler](docs/screenshots/v1.3.1/pixie-option-help.png)
+
+### Smart hardware diagnostics
+
+![AUTO hardware acceleration with actual device detection and runtime status](docs/screenshots/v1.3.1/hardware-acceleration.png)
+
+![NVIDIA and CPU capability diagnostics with scheduler roles and re-test control](docs/screenshots/v1.3.1/multi-hardware-diagnostics.png)
 
 ## Existing toolbox
 
@@ -30,8 +55,8 @@ The main interface is available in Traditional Chinese, English and Japanese. Lo
 
 ## Install
 
-1. Download `Pixel-Media-Toolbox-Windows-Full-Offline-1.3.0.zip` from the v1.3.0 release.
-2. Verify it against `SHA256SUMS-v1.3.0.txt`.
+1. Download `Pixel-Media-Toolbox-Windows-Full-Offline-1.3.1.zip` from the v1.3.1 release.
+2. Verify it against `SHA256SUMS-v1.3.1.txt`.
 3. Extract the ZIP and launch `Pixel Media Toolbox.exe`; keep `resources` beside it.
 
 The Windows packages are currently unsigned. Windows may display an unknown-publisher warning; verify the checksum and obtain packages only from the official repository.
@@ -96,7 +121,7 @@ The fetch script downloads pinned runtime packages and verifies hashes before st
 ./scripts/pdf-smoke-test.ps1 -Python C:\path\to\python.exe -PopplerBin C:\path\to\poppler\bin
 ```
 
-See `QA_REPORT_v1.3.0.md` for the release matrix and `docs/LOCALIZATION.md` for language behavior.
+See `QA_REPORT_v1.3.1.md` for the release matrix and `docs/LOCALIZATION.md` for language behavior.
 
 ## Project structure
 
@@ -112,7 +137,7 @@ scripts/                 Reproducible fetch, QA and packaging scripts
 
 ## Known limitations
 
-- v1.3.0 is built and verified for Windows 11 x64. No macOS or Linux package is shipped.
+- v1.3.1 is built and verified for Windows 11 x64. No macOS or Linux package is shipped.
 - The single Portable ZIP is unsigned.
 - Website extractors can temporarily break when a source changes.
 - Editable PPTX is best-effort and may require cleanup for complex source layouts.

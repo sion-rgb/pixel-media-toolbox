@@ -7,7 +7,7 @@ import {
   suggestNamedOutput,
   suggestOutput,
 } from "../services/bridge";
-import type { AppSettings, QueueJob } from "../types";
+import type { AppSettings, QueueJob, ToolStatus } from "../types";
 import { extensionOf } from "../utils/format";
 
 export interface EnqueueSpec {
@@ -33,6 +33,24 @@ const isLightImageJob = (job: QueueJob) =>
   job.action.startsWith("image.") ||
   job.action === "design.social_resize" ||
   job.action === "web.image_optimizer";
+const isVideoJob = (job: QueueJob) =>
+  job.action.startsWith("video.") || job.action === "subtitle.burn";
+const jobCodec = (job: QueueJob) => {
+  const codec = String(job.options.codec || "h264").toLowerCase();
+  return codec === "h265" || codec === "x265" ? "hevc" : codec === "auto" ? "h264" : codec;
+};
+export const hardwareConcurrencyFor = (job: QueueJob, status?: ToolStatus) => {
+  const codec = jobCodec(job);
+  const slots = status?.hardwareDevices
+    .filter((device) => device.kind === "gpu" && device.status === "ready")
+    .filter((device) =>
+      device.capabilities.some(
+        (capability) => capability.codec === codec && capability.encodeStatus === "ready",
+      ),
+    )
+    .reduce((sum, device) => sum + Math.max(1, device.capacity), 0) || 0;
+  return Math.max(1, Math.min(4, slots));
+};
 const smartImageConcurrency = () => {
   const cores = navigator.hardwareConcurrency || 2;
   const memory =
@@ -46,6 +64,7 @@ const smartImageConcurrency = () => {
 export function useQueue(
   settings: AppSettings,
   onComplete: (success: boolean) => void,
+  toolStatus?: ToolStatus,
 ) {
   const [jobs, setJobs] = useState<QueueJob[]>([]);
   const jobsRef = useRef(jobs);
@@ -211,8 +230,17 @@ export function useQueue(
       activeJobs.length < smartImageConcurrency()
     ) {
       void executeJob(next);
+      return;
     }
-  }, [jobs, executeJob]);
+    if (
+      settings.hardwareAcceleration === "auto" &&
+      isVideoJob(next) &&
+      activeJobs.every(isVideoJob) &&
+      activeJobs.length < hardwareConcurrencyFor(next, toolStatus)
+    ) {
+      void executeJob(next);
+    }
+  }, [jobs, executeJob, settings.hardwareAcceleration, toolStatus]);
   const cancel = useCallback(async (id: string) => {
     const job = jobsRef.current.find((item) => item.id === id);
     if (!job) return;

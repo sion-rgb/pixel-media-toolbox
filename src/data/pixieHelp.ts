@@ -80,7 +80,7 @@ export const optionHelp: Record<string, LocalHelp> = {
   "blur-background": h("保留完整相片，再用模糊背景填滿多出的空間。", "Keeps the full photo and fills extra space with a blurred background.", "写真全体を残し、余った部分をぼかし背景で埋めます。"),
   hevc: h("同等畫質下通常比 H.264 更省容量，但較舊裝置的兼容性可能較低。", "Usually smaller than H.264 at similar quality, but older devices may be less compatible.", "同等画質なら通常 H.264 より小さくなりますが、古い機器では互換性が低い場合があります。"),
   "hdr-sdr": h("把 HDR 影片轉成一般螢幕較容易正確顯示的版本。", "Converts HDR video into a version that standard displays can show more reliably.", "HDR 動画を一般的な画面で正しく表示しやすい SDR へ変換します。"),
-  "hardware-acceleration": h("優先使用可正常運作的 GPU 加快影片處理；不相容時會安全改用 CPU。", "Uses a working GPU to speed up video processing and safely falls back to CPU if needed.", "利用可能な GPU で動画処理を高速化し、非対応時は安全に CPU へ切り替えます。"),
+  "hardware-acceleration": h("自動模式會按工作分配 NVIDIA、Intel 顯示核心及 CPU。例如 NVIDIA 負責最終編碼，Intel 可同時協助解碼或其他工作，不需要你手動選擇。", "AUTO assigns NVIDIA, Intel graphics and CPU by workload. For example, NVIDIA can handle final encoding while Intel assists decoding or another job, without manual selection.", "AUTO は作業内容に応じて NVIDIA、Intel グラフィックス、CPU を割り当てます。例えば NVIDIA が最終エンコードを行い、Intel がデコードや別の処理を同時に支援するため、手動選択は不要です。"),
   ocr: h("OCR 會在本機辨識圖片或掃描 PDF 中的文字，不會上傳文件。", "OCR recognizes text in images or scanned PDFs locally; documents are not uploaded.", "OCR は画像やスキャン PDF の文字をローカル認識し、文書をアップロードしません。"),
   "searchable-pdf": h("保留掃描頁面外觀，並加入可搜尋和選取的隱藏文字層。", "Keeps the scanned page appearance and adds a hidden text layer that can be searched and selected.", "スキャンページの見た目を保ち、検索・選択できる非表示テキスト層を追加します。"),
   "subtitle-qc": h("檢查重疊、空字幕、錯誤時間碼、過長行和閱讀速度，不會自動破壞原字幕。", "Checks overlaps, empty cues, invalid timing, long lines and reading speed without altering the original subtitle.", "重なり、空字幕、不正時刻、長文、読速度を確認し、元字幕は変更しません。"),

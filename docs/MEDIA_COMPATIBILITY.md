@@ -1,4 +1,4 @@
-# Media Compatibility — v1.3.0
+# Media Compatibility — v1.3.1
 
 Pixel Media Toolbox uses the bundled FFprobe and FFmpeg binaries as the authority. A known extension only allows file selection; the backend still probes the streams and rejects unreadable or incompatible input before building a job.
 
@@ -24,4 +24,4 @@ Normal samples were generated, probed and fully decoded back to a null sink. Ani
 
 ## Smart copy and hardware
 
-Stream copy is used only when the output container accepts the probed video/audio codecs and no requested filter, scale, frame-rate or bitrate change requires re-encoding. Hardware support is not inferred from FFmpeg's encoder list: each NVENC, QSV and AMF codec must encode a generated frame successfully on the current machine. AUTO selects from successful probes and any failed hardware job retries once with the CPU encoder.
+Stream copy is used only when the output container accepts the probed video/audio codecs and no requested filter, scale, frame-rate or bitrate change requires re-encoding. Hardware diagnostics distinguish a physical GPU, an encoder exposed by FFmpeg and a successful runtime initialization. AUTO schedules independent work across compatible devices, keeps a single final stream on one encoder, avoids expensive cross-device transfers and retries another compatible device before falling back to CPU. Detected hardware remains visible when initialization fails so driver or runtime problems can be diagnosed and re-tested.

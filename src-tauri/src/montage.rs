@@ -1,3 +1,4 @@
+use crate::hardware::{self, AnalysisDevice};
 use crate::media::inspect_media_sync;
 use crate::paths::tool_path;
 use crate::types::{
@@ -113,6 +114,7 @@ fn render_samples(
     key: &str,
     kind: &str,
     duration: f64,
+    analysis_device: Option<&AnalysisDevice>,
 ) -> Result<Vec<(PathBuf, f64)>, String> {
     std::fs::create_dir_all(cache_dir)
         .map_err(|error| format!("Unable to create montage cache: {error}"))?;
@@ -148,20 +150,34 @@ fn render_samples(
     let pattern = cache_dir.join(format!("{key}-video-%02d.jpg"));
     let first = cache_dir.join(format!("{key}-video-01.jpg"));
     if !first.is_file() {
-        let status = Command::new(ffmpeg)
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
-            .arg(source)
-            .args([
-                "-vf",
-                &format!("fps=1/{interval},scale=320:320:force_original_aspect_ratio=decrease"),
-                "-frames:v",
-                &count.to_string(),
-                "-q:v",
-                "5",
-            ])
-            .arg(&pattern)
-            .status()
-            .map_err(|error| format!("Unable to sample {}: {error}", source.display()))?;
+        let run = |device: Option<&AnalysisDevice>| -> Result<std::process::ExitStatus, String> {
+            let mut command = Command::new(ffmpeg);
+            command.args(["-hide_banner", "-loglevel", "error", "-y"]);
+            if let Some(device) = device {
+                command.args(hardware::analysis_input_args(device));
+            }
+            command
+                .arg("-i")
+                .arg(source)
+                .args([
+                    "-vf",
+                    &format!("fps=1/{interval},scale=320:320:force_original_aspect_ratio=decrease"),
+                    "-frames:v",
+                    &count.to_string(),
+                    "-q:v",
+                    "5",
+                ])
+                .arg(&pattern)
+                .status()
+                .map_err(|error| format!("Unable to sample {}: {error}", source.display()))
+        };
+        let mut status = run(analysis_device)?;
+        if !status.success() && analysis_device.is_some() {
+            for index in 1..=count {
+                let _ = std::fs::remove_file(cache_dir.join(format!("{key}-video-{index:02}.jpg")));
+            }
+            status = run(None)?;
+        }
         if !status.success() {
             return Err(format!(
                 "Bundled FFmpeg could not sample {}",
@@ -183,6 +199,7 @@ fn analyze_media(
     ffprobe: &Path,
     source: &Path,
     cache_dir: &Path,
+    analysis_device: Option<&AnalysisDevice>,
 ) -> Result<(CachedMedia, bool), String> {
     let key = signature(source)?;
     let record_path = cache_dir.join(format!("{key}.json"));
@@ -200,7 +217,15 @@ fn analyze_media(
     let kind = media_kind(source).to_string();
     let info = inspect_media_sync(ffprobe, source)?;
     let duration = if kind == "photo" { 0.0 } else { info.duration };
-    let samples = render_samples(ffmpeg, source, cache_dir, &key, &kind, duration)?;
+    let samples = render_samples(
+        ffmpeg,
+        source,
+        cache_dir,
+        &key,
+        &kind,
+        duration,
+        analysis_device,
+    )?;
     let mut candidates = Vec::new();
     let mut previous_hash = None;
     for (thumbnail, source_in) in samples {
@@ -626,22 +651,55 @@ pub async fn analyze_smart_montage(
             request.target_duration.min(music.duration)
         }
         .max(1.0);
-        let concurrency = recommended_analysis_concurrency();
+        let analysis_devices = if request.hardware_acceleration == "auto" {
+            hardware::analysis_devices(&ffmpeg)
+        } else {
+            Vec::new()
+        };
+        let mut hardware_roles: Vec<String> = analysis_devices
+            .iter()
+            .map(|device| {
+                format!(
+                    "{} ({}) · sampled decode / analysis",
+                    device.name, device.id
+                )
+            })
+            .collect();
+        hardware_roles.push("CPU · beat / sharpness / duplicate / metadata analysis".into());
+        let concurrency = recommended_analysis_concurrency()
+            .max(analysis_devices.len().saturating_add(1))
+            .min(4);
         let mut analyzed = Vec::new();
         let mut rejected = 0;
         let mut cache_hits = 0;
-        for chunk in request.media.chunks(concurrency) {
+        for (chunk_index, chunk) in request.media.chunks(concurrency).enumerate() {
             let batch = std::thread::scope(|scope| {
                 let handles: Vec<_> = chunk
                     .iter()
-                    .map(|source| {
+                    .enumerate()
+                    .map(|(local_index, source)| {
                         let source = source.clone();
                         let ffmpeg = &ffmpeg;
                         let ffprobe = &ffprobe;
                         let cache_dir = &cache_dir;
+                        let global_index = chunk_index * concurrency + local_index;
+                        let device = if analysis_devices.is_empty()
+                            || global_index % (analysis_devices.len() + 1) == analysis_devices.len()
+                        {
+                            None
+                        } else {
+                            analysis_devices
+                                .get(global_index % (analysis_devices.len() + 1))
+                                .cloned()
+                        };
                         scope.spawn(move || {
-                            let result =
-                                analyze_media(ffmpeg, ffprobe, Path::new(&source), cache_dir);
+                            let result = analyze_media(
+                                ffmpeg,
+                                ffprobe,
+                                Path::new(&source),
+                                cache_dir,
+                                device.as_ref(),
+                            );
                             (source, result)
                         })
                     })
@@ -685,6 +743,7 @@ pub async fn analyze_smart_montage(
             target_duration: target,
             estimated_duration,
             concurrency,
+            hardware_roles,
         })
     })
     .await
@@ -816,11 +875,13 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        let (photo_record, cached) = analyze_media(&ffmpeg, &ffprobe, &photo, temp.path()).unwrap();
+        let (photo_record, cached) =
+            analyze_media(&ffmpeg, &ffprobe, &photo, temp.path(), None).unwrap();
         assert!(!cached);
-        let (_, cached) = analyze_media(&ffmpeg, &ffprobe, &photo, temp.path()).unwrap();
+        let (_, cached) = analyze_media(&ffmpeg, &ffprobe, &photo, temp.path(), None).unwrap();
         assert!(cached);
-        let (video_record, _) = analyze_media(&ffmpeg, &ffprobe, &video, temp.path()).unwrap();
+        let (video_record, _) =
+            analyze_media(&ffmpeg, &ffprobe, &video, temp.path(), None).unwrap();
         let music = analyze_music_track(&ffmpeg, &ffprobe, &music_path).unwrap();
         let timeline = build_timeline(
             &[

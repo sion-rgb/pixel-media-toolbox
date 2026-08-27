@@ -56,7 +56,11 @@ function App() {
     },
     [play],
   );
-  const queue = useQueue(settings, completed);
+  const queue = useQueue(settings, completed, toolStatus);
+  const refreshHardware = useCallback(async () => {
+    const status = await detectTools(true);
+    setToolStatus(status);
+  }, []);
 
   useEffect(() => {
     Promise.all([
@@ -75,6 +79,13 @@ function App() {
       setSettingsReady(true);
     });
   }, []);
+  useEffect(() => {
+    if (!queue.jobs.some((job) => job.status === "processing")) return;
+    const id = window.setInterval(() => {
+      void detectTools().then(setToolStatus).catch(() => undefined);
+    }, 1800);
+    return () => window.clearInterval(id);
+  }, [queue.jobs]);
   useEffect(() => {
     if (!settingsReady || !("__TAURI_INTERNALS__" in window)) return;
     const id = window.setTimeout(() => void saveSettings(settings), 250);
@@ -271,6 +282,7 @@ function App() {
             settings={settings}
             onChange={setSettings}
             toolStatus={toolStatus}
+            onRefreshHardware={refreshHardware}
           />
         ) : (
           <AboutPage status={toolStatus} language={settings.language} />

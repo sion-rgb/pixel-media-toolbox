@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { chooseFolder, chooseFiles } from "../services/bridge";
 import type { AppSettings, ToolStatus } from "../types";
 import { localized, t } from "../i18n";
@@ -29,11 +30,14 @@ export function SettingsPage({
   settings,
   onChange,
   toolStatus,
+  onRefreshHardware,
 }: {
   settings: AppSettings;
   onChange: (next: AppSettings) => void;
   toolStatus?: ToolStatus;
+  onRefreshHardware: () => Promise<void>;
 }) {
+  const [refreshingHardware, setRefreshingHardware] = useState(false);
   const patch = (value: Partial<AppSettings>) =>
     onChange({ ...settings, ...value });
   const label = (key: string) => t(settings.language, key);
@@ -52,6 +56,14 @@ export function SettingsPage({
   ) => {
     const paths = await chooseFiles(false);
     if (paths[0]) patch({ [key]: paths[0] });
+  };
+  const refreshHardware = async () => {
+    setRefreshingHardware(true);
+    try {
+      await onRefreshHardware();
+    } finally {
+      setRefreshingHardware(false);
+    }
   };
   return (
     <div className="page settings-page">
@@ -260,7 +272,10 @@ export function SettingsPage({
             <div>
               <h2>{label("settings.performance")}</h2>
               <p>
-                {toolStatus?.hardwareEncoders.join(" · ") ||
+                {toolStatus?.hardwareDevices
+                  .filter((device) => device.kind === "gpu")
+                  .map((device) => device.name)
+                  .join(" · ") ||
                   "CPU fallback available"}
               </p>
             </div>
@@ -271,7 +286,7 @@ export function SettingsPage({
               value={settings.hardwareAcceleration}
               onChange={(e) => patch({ hardwareAcceleration: e.target.value })}
             >
-              <option value="auto">AUTO · BEST WORKING PATH</option>
+              <option value="auto">AUTO — USE ALL AVAILABLE HARDWARE</option>
               <option value="cpu">CPU · COMPATIBILITY</option>
               {settings.advancedMode &&
                 toolStatus?.hardwareCapabilities
@@ -287,20 +302,41 @@ export function SettingsPage({
             <label>
               {localized(
                 settings.language,
-                "實際能力測試",
-                "RUNTIME CAPABILITY TEST",
-                "実行時能力テスト",
+                "智慧多硬件排程",
+                "SMART MULTI-HARDWARE SCHEDULER",
+                "スマート・マルチハードウェア",
               )}
             </label>
             <small>
               {localized(
                 settings.language,
-                "只顯示目前硬件與驅動可成功初始化的編碼器。GPU 失敗會自動用 CPU 重試。",
-                "Only encoders that initialize on the current hardware and driver are shown. GPU failures retry on CPU.",
-                "現在のハードウェアとドライバーで初期化できるエンコーダーのみ表示します。GPU失敗時はCPUで再試行します。",
+                "自動模式按實際能力和目前負載分配解碼、分析、獨立工作與最終編碼；單一成品仍使用一個一致的最終編碼器。",
+                "AUTO assigns decoding, analysis, independent jobs and final encoding by real capability and current load. One output still uses one consistent final encoder.",
+                "AUTO は実際の能力と負荷に応じてデコード、解析、独立ジョブ、最終エンコードを割り当てます。1つの出力には1つの最終エンコーダーを使います。",
               )}
             </small>
           </div>
+          {settings.advancedMode && <div className="hardware-diagnostics">
+            <header>
+              <div><b>{localized(settings.language, "偵測到的裝置", "DETECTED DEVICES", "検出デバイス")}</b><small>{toolStatus?.scheduler.busyAssignments || 0} BUSY · {toolStatus?.scheduler.availableSlots || 1} SCHEDULER SLOTS</small></div>
+              <button className="field-button" disabled={refreshingHardware} onClick={() => void refreshHardware()}>{refreshingHardware ? localized(settings.language, "測試中…", "TESTING…", "テスト中…") : localized(settings.language, "重新測試硬件", "RE-TEST HARDWARE", "ハードウェア再テスト")}</button>
+            </header>
+            <div className="hardware-device-list">
+              {toolStatus?.hardwareDevices.map((device) => <article className={`hardware-device ${device.status}`} key={device.id}>
+                <header><div><strong>{device.name}</strong><small>{device.vendor} · {device.kind === "gpu" ? `GPU ${device.index}` : "SOFTWARE"}</small></div><span>{device.status.toUpperCase()}</span></header>
+                <p><b>CURRENT ROLE</b><span>{device.currentRole.toUpperCase()}</span>{device.runningJobs > 0 && <em>{device.runningJobs} BUSY</em>}</p>
+                <div className="hardware-codecs">
+                  {device.capabilities.map((capability) => <div key={`${device.id}-${capability.codec}`}>
+                    <b>{capability.codec === "hevc" ? "HEVC / H.265" : capability.codec.toUpperCase()}</b>
+                    <span>DECODE <i className={capability.decodeStatus}>{capability.decodeStatus.toUpperCase()}</i></span>
+                    <span>ENCODE <i className={capability.encodeStatus}>{capability.encodeStatus.toUpperCase()}</i></span>
+                    {capability.encoderAvailable && capability.encodeStatus === "failed" && <small>ENCODER FOUND · INITIALIZATION FAILED</small>}
+                  </div>)}
+                </div>
+              </article>)}
+            </div>
+            <small className="hardware-diagnostic-note">{localized(settings.language, "DETECTED 表示 Windows 看見裝置；READY 表示封裝內 FFmpeg 已成功初始化編碼器。失敗裝置仍會顯示，方便診斷。", "DETECTED means Windows sees the device; READY means bundled FFmpeg initialized its encoder successfully. Failed devices remain visible for diagnosis.", "DETECTED は Windows がデバイスを認識、READY は同梱 FFmpeg がエンコーダー初期化に成功した状態です。失敗したデバイスも診断用に表示します。")}</small>
+          </div>}
         </section>
         <section>
           <header>

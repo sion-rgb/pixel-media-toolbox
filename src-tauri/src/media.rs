@@ -1,20 +1,20 @@
 use crate::design;
 use crate::document;
 use crate::download;
+use crate::hardware;
 use crate::paths::{ensure_output, managed_tool_path, tool_path};
 use crate::pdf_tools;
 use crate::subtitles;
 use crate::types::{
-    AudioStream, HardwareCapability, JobRequest, JobResult, MediaInfo, MontageClip,
-    ProgressPayload, ToolStatus,
+    AudioStream, JobRequest, JobResult, MediaInfo, MontageClip, ProgressPayload, ToolStatus,
 };
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{
-    Arc, Mutex, OnceLock,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Instant;
@@ -268,88 +268,8 @@ fn detect_hdr_kind(video: &Value) -> Option<String> {
     }
 }
 
-static HARDWARE_CACHE: OnceLock<Mutex<HashMap<PathBuf, Vec<HardwareCapability>>>> = OnceLock::new();
-
-fn probe_encoder(ffmpeg: &Path, encoder: &str) -> bool {
-    std::process::Command::new(ffmpeg)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=black:s=64x64:r=30:d=0.1",
-            "-frames:v",
-            "1",
-            "-an",
-            "-pix_fmt",
-            "nv12",
-            "-c:v",
-            encoder,
-            "-f",
-            "null",
-            "-",
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-fn hardware_capabilities(ffmpeg: &Path) -> Vec<HardwareCapability> {
-    let cache = HARDWARE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(values) = cache.lock()
-        && let Some(cached) = values.get(ffmpeg)
-    {
-        return cached.clone();
-    }
-    let definitions = [
-        ("h264_nvenc", "NVIDIA NVENC · H.264", "NVIDIA", "h264"),
-        ("hevc_nvenc", "NVIDIA NVENC · HEVC", "NVIDIA", "hevc"),
-        ("av1_nvenc", "NVIDIA NVENC · AV1", "NVIDIA", "av1"),
-        ("h264_qsv", "Intel Quick Sync · H.264", "Intel", "h264"),
-        ("hevc_qsv", "Intel Quick Sync · HEVC", "Intel", "hevc"),
-        ("av1_qsv", "Intel Quick Sync · AV1", "Intel", "av1"),
-        ("h264_amf", "AMD AMF · H.264", "AMD", "h264"),
-        ("hevc_amf", "AMD AMF · HEVC", "AMD", "hevc"),
-        ("av1_amf", "AMD AMF · AV1", "AMD", "av1"),
-    ];
-    let capabilities: Vec<HardwareCapability> = definitions
-        .into_iter()
-        .filter_map(|(id, label, vendor, codec)| {
-            probe_encoder(ffmpeg, id).then(|| HardwareCapability {
-                id: id.into(),
-                label: label.into(),
-                vendor: vendor.into(),
-                codec: codec.into(),
-                usable: true,
-            })
-        })
-        .collect();
-    if let Ok(mut values) = cache.lock() {
-        values.insert(ffmpeg.to_path_buf(), capabilities.clone());
-    }
-    capabilities
-}
-
-fn hardware_decoders(ffmpeg: &Path) -> Vec<String> {
-    let output = std::process::Command::new(ffmpeg)
-        .args(["-hide_banner", "-hwaccels"])
-        .output()
-        .ok();
-    let text = output
-        .map(|value| String::from_utf8_lossy(&value.stdout).into_owned())
-        .unwrap_or_default();
-    ["d3d11va", "dxva2", "qsv", "cuda"]
-        .into_iter()
-        .filter(|name| text.lines().any(|line| line.trim() == *name))
-        .map(str::to_string)
-        .collect()
-}
-
 #[tauri::command]
-pub async fn detect_tools(app: AppHandle) -> Result<ToolStatus, String> {
+pub async fn detect_tools(app: AppHandle, refresh: Option<bool>) -> Result<ToolStatus, String> {
     let ffmpeg = tool_path(&app, "", "ffmpeg/ffmpeg.exe")?;
     let ffprobe = tool_path(&app, "", "ffmpeg/ffprobe.exe")?;
     let exif = tool_path(&app, "", "exiftool/exiftool.exe")?;
@@ -358,7 +278,8 @@ pub async fn detect_tools(app: AppHandle) -> Result<ToolStatus, String> {
     let qpdf = tool_path(&app, "", "pdf/qpdf/qpdf.exe")?;
     let pdfium = tool_path(&app, "", "pdf/pdfium/pdfium.dll")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let capabilities = hardware_capabilities(&ffmpeg);
+        let inventory = hardware::inventory(&ffmpeg, refresh.unwrap_or(false));
+        let scheduler = hardware::scheduler_status(&inventory);
         ToolStatus {
             ffmpeg: version_line(&ffmpeg, "-version"),
             ffprobe: version_line(&ffprobe, "-version"),
@@ -369,9 +290,16 @@ pub async fn detect_tools(app: AppHandle) -> Result<ToolStatus, String> {
             pdfium: pdfium
                 .is_file()
                 .then(|| "PDFium chromium/7881 (dynamic library)".into()),
-            hardware_encoders: capabilities.iter().map(|item| item.label.clone()).collect(),
-            hardware_capabilities: capabilities,
-            hardware_decoders: hardware_decoders(&ffmpeg),
+            hardware_encoders: inventory
+                .capabilities
+                .iter()
+                .filter(|item| item.usable)
+                .map(|item| item.label.clone())
+                .collect(),
+            hardware_capabilities: inventory.capabilities,
+            hardware_decoders: inventory.decoders,
+            hardware_devices: inventory.devices,
+            scheduler,
         }
     })
     .await
@@ -472,33 +400,38 @@ fn select_hardware_encoder(
         return Ok(None);
     }
     let ffmpeg = tool_path(app, opt_str(req, "ffmpegPath", ""), "ffmpeg/ffmpeg.exe")?;
-    let capabilities = hardware_capabilities(&ffmpeg);
     let requested = opt_str(req, "hardwareEncoder", "auto");
-    let selected = if requested == "auto" {
-        ["NVIDIA", "Intel", "AMD"].into_iter().find_map(|vendor| {
-            capabilities
-                .iter()
-                .find(|item| item.codec == codec && item.vendor == vendor)
-        })
-    } else {
-        let vendor = if requested.ends_with("_nvenc") {
-            "NVIDIA"
-        } else if requested.ends_with("_qsv") {
-            "Intel"
-        } else if requested.ends_with("_amf") {
-            "AMD"
-        } else {
-            ""
-        };
-        capabilities
-            .iter()
-            .find(|item| item.codec == codec && (item.id == requested || item.vendor == vendor))
-    };
-    Ok(selected.map(|item| item.id.clone()))
+    let excluded: HashSet<String> = req
+        .options
+        .get("hardwareExcludeDevices")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+    Ok(hardware::assign_encoder(
+        &ffmpeg,
+        &req.job_id,
+        requested,
+        codec,
+        &req.action,
+        &excluded,
+    )
+    .map(|selection| selection.encoder))
 }
 
-fn push_video_encoder(args: &mut Vec<OsString>, encoder: &str, quality: &str, hdr: bool) {
+fn push_video_encoder(
+    args: &mut Vec<OsString>,
+    req: &JobRequest,
+    encoder: &str,
+    quality: &str,
+    hdr: bool,
+) {
     push(args, &["-c:v", encoder]);
+    for value in hardware::encoder_device_args(&req.job_id, encoder) {
+        args.push(value.into());
+    }
     if encoder.ends_with("_nvenc") {
         push(args, &["-cq", quality, "-preset", "p5"]);
     } else if encoder.ends_with("_qsv") || encoder.ends_with("_amf") {
@@ -771,6 +704,7 @@ fn prepare_photo_video(app: Option<&AppHandle>, req: &JobRequest) -> Result<Prep
     let encoder = hardware_encoder.as_deref().unwrap_or("libx264");
     push_video_encoder(
         &mut args,
+        req,
         encoder,
         quality_crf(opt_str(req, "quality", "balanced")),
         false,
@@ -1059,6 +993,7 @@ fn prepare_smart_montage(
         .unwrap_or_else(|| cpu_encoder(&codec));
     push_video_encoder(
         &mut args,
+        req,
         encoder,
         quality_crf(opt_str(req, "quality", "balanced")),
         preserve_hdr && has_hdr,
@@ -1179,7 +1114,7 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
                 );
             }
             push(&mut args, &["-vf", &filter]);
-            push_video_encoder(&mut args, encoder, "23", preserve_hdr);
+            push_video_encoder(&mut args, req, encoder, "23", preserve_hdr);
             push(&mut args, &["-c:a", "aac"]);
         }
         cleanup = Some(concat);
@@ -1187,25 +1122,34 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
         if req.action == "video.extract_frames" && opt_str(req, "frameMode", "one") == "one" {
             push(&mut args, &["-ss", opt_str(req, "timestamp", "0")]);
         }
-        let ffmpeg = tool_path(app, opt_str(req, "ffmpegPath", ""), "ffmpeg/ffmpeg.exe")?;
         let quick_operation = opt_str(req, "operation", "trim");
         let copy_path = (req.action == "video.convert"
             && smart_copy_allowed(req, infos.first(), &output))
             || (req.action == "video.quick_edit"
                 && matches!(quick_operation, "trim" | "remove-audio" | "replace-audio"));
-        let decode_candidate = matches!(
-            req.action.as_str(),
-            "video.convert"
-                | "video.compress"
-                | "video.resize"
-                | "video.quick_edit"
-                | "subtitle.burn"
-        ) && !copy_path
+        let large_input = infos.first().is_some_and(|info| {
+            info.width
+                .unwrap_or(0)
+                .saturating_mul(info.height.unwrap_or(0))
+                >= 1280 * 720
+        });
+        let simple_pipeline = matches!(req.action.as_str(), "video.convert" | "video.compress")
+            && hdr_filter(req, infos.first()).is_none()
+            && req
+                .options
+                .get("advancedResolution")
+                .and_then(Value::as_str)
+                .is_none_or(|value| value == "keep");
+        if !copy_path
+            && large_input
+            && simple_pipeline
             && opt_str(req, "hardwareEncoder", "auto") != "cpu"
-            && !hardware_capabilities(&ffmpeg).is_empty()
-            && !hardware_decoders(&ffmpeg).is_empty();
-        if decode_candidate {
-            push(&mut args, &["-hwaccel", "auto"]);
+        {
+            let codec = requested_codec(req, "h264");
+            let _ = select_hardware_encoder(app, req, &codec)?;
+            for value in hardware::decode_args_for_assignment(&req.job_id) {
+                args.push(value.into());
+            }
         }
         push(&mut args, &["-i"]);
         args.push(OsString::from(&req.inputs[0]));
@@ -1281,6 +1225,7 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
             push(&mut args, &["-map", "0:v:0", "-map", "0:a?"]);
             push_video_encoder(
                 &mut args,
+                req,
                 encoder,
                 &crf,
                 source_hdr && opt_str(req, "hdrMode", "preserve") == "preserve",
@@ -1344,6 +1289,7 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
             push(&mut args, &["-vf", &filters.join(",")]);
             push_video_encoder(
                 &mut args,
+                req,
                 encoder,
                 quality_crf(opt_str(req, "quality", "balanced")),
                 preserve_hdr,
@@ -1479,7 +1425,7 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
                     let encoder = hardware_encoder
                         .as_deref()
                         .unwrap_or_else(|| cpu_encoder(&codec));
-                    push_video_encoder(&mut args, encoder, "22", preserve_hdr);
+                    push_video_encoder(&mut args, req, encoder, "22", preserve_hdr);
                     if operation != "remove-audio" {
                         push(&mut args, &["-c:a", "aac", "-b:a", "160k"]);
                     }
@@ -1966,34 +1912,68 @@ pub async fn process_media_job(
             );
             return Ok(result);
         }
-        let mut prepared = prepare_ffmpeg(&app, &request)?;
-        let first_attempt = run_ffmpeg(&app, &request, &prepared, token.clone()).await;
-        let details = if first_attempt.is_err()
-            && prepared.hardware_encoder.is_some()
-            && !token.load(Ordering::SeqCst)
-        {
-            let hardware = prepared.hardware_encoder.clone().unwrap();
-            let _ = std::fs::remove_file(&prepared.output);
-            let mut fallback_request = request.clone();
-            if let Some(object) = fallback_request.options.as_object_mut() {
-                object.insert("hardwareEncoder".into(), Value::String("cpu".into()));
+        let mut attempt_request = request.clone();
+        let mut failed_devices: Vec<String> = Vec::new();
+        let (prepared, details) = loop {
+            let prepared = prepare_ffmpeg(&app, &attempt_request)?;
+            let assignment = hardware::assignment(&request.job_id);
+            match run_ffmpeg(&app, &request, &prepared, token.clone()).await {
+                Ok(_) => {
+                    let completed = assignment
+                        .map(|item| {
+                            format!(
+                                "Completed with {} on {} ({})",
+                                prepared.hardware_encoder.as_deref().unwrap_or("FFmpeg"),
+                                item.device_name,
+                                item.device_id
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            if failed_devices.is_empty() {
+                                "Completed with CPU / software FFmpeg".into()
+                            } else {
+                                format!(
+                                    "Hardware paths {} failed; completed safely with CPU / software FFmpeg",
+                                    failed_devices.join(", ")
+                                )
+                            }
+                        });
+                    break (prepared, completed);
+                }
+                Err(error)
+                    if prepared.hardware_encoder.is_some()
+                        && !token.load(Ordering::SeqCst) =>
+                {
+                    let Some(assignment) = assignment else {
+                        return Err(error);
+                    };
+                    failed_devices.push(format!(
+                        "{}:{}",
+                        assignment.device_name,
+                        prepared.hardware_encoder.as_deref().unwrap_or("encoder")
+                    ));
+                    let _ = std::fs::remove_file(&prepared.output);
+                    hardware::release(&request.job_id);
+                    let mut device_ids: Vec<String> = attempt_request
+                        .options
+                        .get("hardwareExcludeDevices")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect();
+                    device_ids.push(assignment.device_id);
+                    if let Some(object) = attempt_request.options.as_object_mut() {
+                        object.insert(
+                            "hardwareExcludeDevices".into(),
+                            Value::Array(device_ids.into_iter().map(Value::String).collect()),
+                        );
+                        object.insert("hardwareEncoder".into(), Value::String("auto".into()));
+                    }
+                }
+                Err(error) => return Err(error),
             }
-            prepared = prepare_ffmpeg(&app, &fallback_request)?;
-            run_ffmpeg(&app, &request, &prepared, token.clone())
-                .await
-                .map(|_| {
-                    format!(
-                        "Hardware encoder {hardware} failed; completed safely with CPU encoding"
-                    )
-                })?
-        } else {
-            first_attempt.map(|_| {
-                prepared
-                    .hardware_encoder
-                    .clone()
-                    .map(|e| format!("Completed with {e}"))
-                    .unwrap_or_else(|| "Completed with FFmpeg".into())
-            })?
         };
         if let Some(cleanup) = &prepared.cleanup {
             let _ = std::fs::remove_file(cleanup);
@@ -2033,6 +2013,7 @@ pub async fn process_media_job(
         })
     }
     .await;
+    hardware::release(&request.job_id);
     state.finish(&request.job_id);
     result
 }
