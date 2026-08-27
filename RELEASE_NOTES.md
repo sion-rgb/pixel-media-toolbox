@@ -1,5 +1,7 @@
 # Pixel Media Toolbox v1.3.0 — Smart Media Edition
 
+## Windows Full Offline Edition
+
 ## Highlights
 
 - Smart Montage mixes photos, videos and multiple music tracks, performs local beat/energy and visual-quality analysis, then presents an editable draft before render.
