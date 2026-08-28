@@ -16,6 +16,8 @@ export type PixieHelpDetail = {
 const h = (zh: string, en: string, ja: string): LocalHelp => ({ zh, en, ja });
 
 export const toolHelp: Record<string, LocalHelp> = {
+  "media.convert": h("放入媒體後，我會檢查實際串流並只顯示可用輸出。適合任何格式轉換、抽取音訊或影格，結果會另存新檔。", "Drop media and I will inspect its actual streams, then show only valid outputs. Use it for format conversion, audio extraction or frames; every result is saved as a new file.", "メディアの実ストリームを解析し、有効な出力だけを表示します。形式変換、音声・フレーム抽出に使い、結果は新規保存します。"),
+  "video.edit_studio": h("建立手動影片專案，或讓 Auto Edit 先按節拍做出初剪。之後可在同一時間軸調整畫面、文字和音樂並匯出完成影片。", "Start a manual video project or let Auto Edit make a beat-synced first cut. Refine visuals, text and music on one timeline, then export a finished video.", "手動動画プロジェクトを開始するか、Auto Edit でビート同期の初稿を作ります。同じタイムラインで映像・文字・音楽を調整して完成動画を書き出します。"),
   "video.compress": h("影片太大、不方便傳送或儲存時使用。它會建立容量較小的新影片並保留原檔。", "Use this when a video is too large to share or store. You get a smaller new video while the original stays untouched.", "動画が大きすぎて共有や保存が難しいときに使います。元ファイルを残したまま、小さい動画を新規作成します。"),
   "video.convert": h("把影片轉成 MP4、MOV、MKV 等常用格式，適合解決裝置或軟件不相容。輸出是新的相容影片。", "Convert video to MP4, MOV, MKV and other common formats when a device or app cannot open it. The result is a new compatible video.", "動画を MP4、MOV、MKV などへ変換し、機器やアプリの互換性問題を解消します。互換性の高い動画を新規出力します。"),
   "video.quick_edit": h("快速完成裁剪、裁切、旋轉、換音軌、浮水印或燒錄字幕。適合不想開大型剪片軟件的小修改，會輸出一條新影片。", "Trim, crop, rotate, replace audio, add a watermark or burn subtitles without opening a full editor. You get a newly exported video.", "大がかりな編集ソフトを使わず、トリム、クロップ、回転、音声差し替え、透かし、字幕焼き込みを行い、新しい動画を書き出します。"),
@@ -91,9 +93,22 @@ export const optionHelp: Record<string, LocalHelp> = {
   "pdf-pptx-modes": h("視覺保真最接近原頁；可編輯模式嘗試重建文字和基本元素。", "Visual Fidelity stays closest to each page; Editable mode attempts to rebuild text and basic elements.", "見た目優先は元ページに最も近く、編集可能モードは文字と基本要素の再構成を試みます。"),
   "html-pptx-modes": h("每個 HTML 區段會成為投影片；複雜網頁特效未必能變成可編輯元素。", "Each HTML section becomes a slide; complex web effects may not become editable elements.", "HTML の各セクションがスライドになり、複雑なウェブ効果は編集可能要素にならない場合があります。"),
   codec: h("H.264 相容性最好；HEVC 容量通常較小；AV1 壓縮效率高但較慢且裝置支援較少。", "H.264 is most compatible; HEVC is usually smaller; AV1 is efficient but slower and less widely supported.", "H.264 は最も互換性が高く、HEVC は通常小さく、AV1 は高効率ですが遅く対応機器も少なめです。"),
+  "smart-remux": h("來源串流與目標容器相容時，直接重新封裝，不重新壓縮，所以速度快且不損畫質。", "When source streams already fit the target container, they are remuxed without recompression for fast, lossless conversion.", "元ストリームが出力コンテナと互換なら再圧縮せずリマックスし、高速かつ無劣化で変換します。"),
+  "auto-ducking": h("偵測到原片聲音時自動降低背景音樂，讓說話更清楚；整個處理留在本機。", "Automatically lowers background music while useful original clip audio is active, keeping speech clearer entirely locally.", "元動画の音声が有効な間だけBGMを自動で下げ、会話を聞きやすくします。処理はすべてローカルです。"),
+  "preview-proxy": h("用較輕量的暫存預覽檔保持 4K、HEVC 或長影片操作順暢；最終匯出仍使用原始媒體。", "Uses disposable lightweight previews for responsive 4K, HEVC or long-footage editing; final export always uses the originals.", "4K・HEVC・長尺素材には軽量な一時プレビューを使い、最終書き出しは必ず元メディアを使用します。"),
+  "project-save": h("專案檔只保存剪輯設定和來源位置，不會預設複製大型媒體。移動檔案後可使用 Relink。", "A project stores edit settings and source references instead of copying large media by default. Use Relink if sources move.", "プロジェクトは編集設定と参照先を保存し、大容量素材は通常コピーしません。移動後は Relink を使えます。"),
 };
 
 export const contextHelp: Record<string, LocalHelp> = {
+  "convert-detected": h("我已按實際串流辨認媒體，而不是只看副檔名。現在只會顯示這批檔案真正可用的輸出。", "I identified the media from its real streams, not just its extension. Only outputs that this batch can actually create are now shown.", "拡張子だけでなく実ストリームから判定しました。このバッチで実際に作成できる出力だけを表示します。"),
+  "convert-recommended": h("推薦格式會優先兼容性和常見用途；需要更小檔案或無損封存時可改選其他預設。", "The recommendation favors compatibility and common use. Choose another preset when size, web delivery or lossless archiving matters more.", "おすすめは互換性と一般用途を優先します。容量、ウェブ、ロスレス保存を重視する場合は別プリセットを選べます。"),
+  "edit-manual": h("手動專案從空白時間軸開始。把媒體加入素材箱，再拖入或加入視覺軌即可。", "A Manual Project starts with an empty timeline. Import media into the bin, then add it to the Visual Track.", "手動プロジェクトは空のタイムラインから開始します。素材をメディアビンへ読み込み、ビジュアルトラックへ追加します。"),
+  "edit-auto": h("Auto Edit 會先建立可編輯初剪；完成後和手動專案使用完全相同的畫面、文字及音樂軌。", "Auto Edit creates an editable first cut, then uses exactly the same Visual, Text and Music tracks as a manual project.", "Auto Edit は編集可能な初稿を作り、その後は手動プロジェクトと同じ映像・テキスト・音楽トラックを使います。"),
+  "edit-split": h("在播放頭位置把目前影片分成兩段，兩段仍參照同一個原始檔。", "Split the selected video at the playhead. Both new clips still reference the same original file.", "再生ヘッド位置で選択動画を2分割します。両方とも同じ元ファイルを参照します。"),
+  "edit-text-track": h("文字軌可放多段標題或字幕。拖動預覽中的文字改位置，拖動時間軸文字塊改出現時間。", "The Text Track holds multiple titles or overlays. Drag text in the preview to position it, and drag its timeline block to change timing.", "テキストトラックには複数のタイトルや字幕を置けます。プレビューで位置、タイムラインで表示時間をドラッグ調整します。"),
+  "edit-text-move": h("直接拖動預覽中的文字即可自由放置，不需要輸入 X／Y 座標。", "Drag text directly in the preview for free placement; no X/Y coordinates are required.", "プレビュー内の文字を直接ドラッグして自由配置できます。X/Y 座標入力は不要です。"),
+  "edit-music-track": h("音樂軌可調整音量、起點及淡入淡出；Auto Ducking 會在原片聲音出現時降低背景音樂。", "Adjust Music Track volume, trim start and fades. Auto Ducking lowers the bed while original clip audio is active.", "音楽トラックの音量、開始位置、フェードを調整できます。Auto Ducking は元動画音声中にBGMを下げます。"),
+  "edit-relink": h("來源檔案移動後，選擇它的新位置即可修復專案，不會失去其他剪輯設定。", "If a source moved, choose its new location to repair the project without losing other edit settings.", "素材を移動した場合は新しい場所を選ぶだけで、他の編集設定を失わず修復できます。"),
   "montage-ready": h("我已按音樂節奏和素材品質排好初稿。先播放看看，只修改你不滿意的片段就可以。", "I arranged a first draft from the music rhythm and media quality. Play it first, then change only the clips you dislike.", "音楽のリズムと素材品質で初稿を作りました。まず再生し、気になるクリップだけ直してください。"),
   "montage-trim": h("拖動左右兩邊選擇要保留的範圍，不需要輸入時間數字。", "Drag the left and right handles to choose what to keep; you do not need to type time values.", "左右のハンドルをドラッグして残す範囲を選びます。時刻入力は不要です。"),
   "montage-another": h("我會從同一條影片中換另一個建議片段。", "I will switch to another suggested moment from the same video.", "同じ動画から別のおすすめ場面へ切り替えます。"),

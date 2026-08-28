@@ -5,6 +5,7 @@ import type {
   DownloadInfo,
   DownloaderUpdateStatus,
   DuplicateItem,
+  EditProject,
   HistoryItem,
   JobResult,
   MediaInfo,
@@ -12,6 +13,7 @@ import type {
   MontageClip,
   PaletteColor,
   PdfInfo,
+  RecentProject,
   ToolStatus,
   WebScanResult,
 } from "../types";
@@ -20,6 +22,15 @@ export async function chooseFiles(multiple = true): Promise<string[]> {
   const selected = await open({ multiple, directory: false });
   if (!selected) return [];
   return Array.isArray(selected) ? selected : [selected];
+}
+
+export async function chooseProject(): Promise<string | undefined> {
+  const selected = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Pixel Media Toolbox Project", extensions: ["pmtproject"] }],
+  });
+  return typeof selected === "string" ? selected : undefined;
 }
 
 export async function chooseFolder(): Promise<string | undefined> {
@@ -86,6 +97,24 @@ export const analyzeSmartMontage = (request: {
   ffprobePath?: string;
   hardwareAcceleration?: string;
 }) => invoke<MontageAnalysisResult>("analyze_smart_montage", { request });
+export const saveEditProject = (path: string, project: EditProject) =>
+  invoke<string>("save_edit_project", { path, project });
+export const loadEditProject = (path: string) =>
+  invoke<EditProject>("load_edit_project", { path });
+export const autosaveEditProject = (project: EditProject) =>
+  invoke<string>("autosave_edit_project", { project });
+export const recoverEditProject = () =>
+  invoke<EditProject | null>("recover_edit_project");
+export const clearEditRecovery = () => invoke<void>("clear_edit_recovery");
+export const listRecentProjects = () => invoke<RecentProject[]>("list_recent_projects");
+export const missingProjectMedia = (paths: string[]) =>
+  invoke<string[]>("missing_project_media", { paths });
+export const generatePreviewProxy = (path: string, quality: string, ffmpegPath = "") =>
+  invoke<string>("generate_preview_proxy", { path, quality, ffmpegPath: ffmpegPath || null });
+export const generatePreviewThumbnail = (path: string, ffmpegPath = "") =>
+  invoke<string>("generate_preview_thumbnail", { path, ffmpegPath: ffmpegPath || null });
+export const generatePreviewAudio = (path: string, ffmpegPath = "") =>
+  invoke<string>("generate_preview_audio", { path, ffmpegPath: ffmpegPath || null });
 export const readMetadata = (path: string, exiftoolPath = "") =>
   invoke<Record<string, unknown>>("read_metadata", {
     path,

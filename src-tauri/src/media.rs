@@ -6,11 +6,14 @@ use crate::paths::{ensure_output, managed_tool_path, tool_path};
 use crate::pdf_tools;
 use crate::subtitles;
 use crate::types::{
-    AudioStream, JobRequest, JobResult, MediaInfo, MontageClip, ProgressPayload, ToolStatus,
+    AudioStream, EditTextClip, JobRequest, JobResult, MediaInfo, MontageClip, ProgressPayload,
+    ToolStatus,
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{
@@ -18,7 +21,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Instant;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
@@ -152,8 +155,54 @@ pub fn inspect_media_sync(ffprobe: &Path, path: &Path) -> Result<MediaInfo, Stri
                         .find_map(|d| d.get("rotation").and_then(Value::as_i64).map(|n| n as i32))
                 })
         });
+    let format_name = format
+        .get("format_name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let frame_count = video.and_then(|stream| {
+        stream
+            .get("nb_frames")
+            .and_then(Value::as_str)
+            .and_then(|value| value.parse::<u64>().ok())
+            .or_else(|| stream.get("nb_frames").and_then(Value::as_u64))
+    });
+    let pixel_format = video
+        .and_then(|stream| stream.get("pix_fmt"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let image_container = format_name.split(',').any(|name| {
+        name.contains("image2")
+            || name.ends_with("_pipe")
+            || matches!(name, "avif" | "heif" | "jpegxl" | "ico")
+    });
+    let animation_container = format_name
+        .split(',')
+        .any(|name| matches!(name, "gif" | "apng") || name.contains("webp"));
+    let is_animated =
+        video.is_some() && animation_container && (frame_count.unwrap_or(0) > 1 || duration > 0.25);
+    let media_type = if video.is_none() && !audio_streams.is_empty() {
+        "audio"
+    } else if is_animated {
+        "animation"
+    } else if video.is_some() && image_container {
+        "image"
+    } else if video.is_some() {
+        "video"
+    } else {
+        "unknown"
+    };
+    let metadata_count = format
+        .get("tags")
+        .and_then(Value::as_object)
+        .map_or(0, serde_json::Map::len)
+        + streams
+            .iter()
+            .filter_map(|stream| stream.get("tags").and_then(Value::as_object))
+            .map(serde_json::Map::len)
+            .sum::<usize>();
     Ok(MediaInfo {
         path: path.to_string_lossy().into_owned(),
+        media_type: media_type.into(),
         duration,
         width: video
             .and_then(|v| v.get("width"))
@@ -177,10 +226,7 @@ pub fn inspect_media_sync(ffprobe: &Path, path: &Path) -> Result<MediaInfo, Stri
             .and_then(Value::as_str)
             .and_then(|s| s.parse().ok()),
         rotation,
-        container: format
-            .get("format_name")
-            .and_then(Value::as_str)
-            .map(str::to_string),
+        container: (!format_name.is_empty()).then(|| format_name.to_string()),
         profile: video
             .and_then(|v| v.get("profile"))
             .and_then(Value::as_str)
@@ -217,6 +263,14 @@ pub fn inspect_media_sync(ffprobe: &Path, path: &Path) -> Result<MediaInfo, Stri
             .map(str::to_string),
         hdr_kind: video.and_then(detect_hdr_kind),
         is_hdr: video.and_then(detect_hdr_kind).is_some(),
+        has_alpha: pixel_format.contains("rgba")
+            || pixel_format.contains("bgra")
+            || pixel_format.contains("yuva")
+            || pixel_format.contains("gbrap")
+            || pixel_format.starts_with("ya"),
+        is_animated,
+        frame_count,
+        metadata_count,
         audio_streams,
         size: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
     })
@@ -238,6 +292,209 @@ pub async fn inspect_media(
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+pub async fn generate_preview_proxy(
+    app: AppHandle,
+    path: String,
+    quality: String,
+    ffmpeg_path: Option<String>,
+) -> Result<String, String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let input = PathBuf::from(&path);
+    if !input.is_file() {
+        return Err(format!("Preview source is missing: {path}"));
+    }
+    let ffmpeg = tool_path(
+        &app,
+        ffmpeg_path.as_deref().unwrap_or(""),
+        "ffmpeg/ffmpeg.exe",
+    )?;
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?
+        .join("edit-studio-proxies");
+    std::fs::create_dir_all(&cache)
+        .map_err(|error| format!("Unable to create preview cache: {error}"))?;
+    let modified = std::fs::metadata(&input)
+        .ok()
+        .and_then(|metadata| metadata.modified().ok());
+    let mut hasher = DefaultHasher::new();
+    input.hash(&mut hasher);
+    modified.hash(&mut hasher);
+    quality.hash(&mut hasher);
+    let output = cache.join(format!("{:016x}.mp4", hasher.finish()));
+    if output.is_file() && std::fs::metadata(&output).is_ok_and(|value| value.len() > 4096) {
+        return Ok(output.to_string_lossy().into_owned());
+    }
+    let height = match quality.as_str() {
+        "low" => 360,
+        "medium" => 540,
+        "high" => 1080,
+        _ => 720,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut command = std::process::Command::new(ffmpeg);
+        command
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+            .arg(&input)
+            .args([
+                "-vf",
+                &format!("scale=-2:{height}:force_original_aspect_ratio=decrease"),
+                "-an",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "30",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+            ])
+            .arg(&output);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
+        let result = command
+            .output()
+            .map_err(|error| format!("Unable to start preview proxy: {error}"))?;
+        if !result.status.success() {
+            let _ = std::fs::remove_file(&output);
+            return Err(format!(
+                "Preview proxy failed: {}",
+                String::from_utf8_lossy(&result.stderr).trim()
+            ));
+        }
+        Ok(output.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn generate_preview_thumbnail(
+    app: AppHandle,
+    path: String,
+    ffmpeg_path: Option<String>,
+) -> Result<String, String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let input = PathBuf::from(&path);
+    if !input.is_file() {
+        return Err(format!("Preview source is missing: {path}"));
+    }
+    let ffmpeg = tool_path(
+        &app,
+        ffmpeg_path.as_deref().unwrap_or(""),
+        "ffmpeg/ffmpeg.exe",
+    )?;
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?
+        .join("edit-studio-proxies");
+    std::fs::create_dir_all(&cache)
+        .map_err(|error| format!("Unable to create thumbnail cache: {error}"))?;
+    let mut hasher = DefaultHasher::new();
+    input.hash(&mut hasher);
+    std::fs::metadata(&input)
+        .ok()
+        .and_then(|metadata| metadata.modified().ok())
+        .hash(&mut hasher);
+    let output = cache.join(format!("{:016x}.jpg", hasher.finish()));
+    if output.is_file() && std::fs::metadata(&output).is_ok_and(|value| value.len() > 512) {
+        return Ok(output.to_string_lossy().into_owned());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut command = std::process::Command::new(ffmpeg);
+        command
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+            .arg(&input)
+            .args([
+                "-vf",
+                "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2",
+                "-frames:v",
+                "1",
+                "-q:v",
+                "3",
+            ])
+            .arg(&output);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
+        let result = command
+            .output()
+            .map_err(|error| format!("Unable to start preview thumbnail: {error}"))?;
+        if !result.status.success() {
+            let _ = std::fs::remove_file(&output);
+            return Err(format!(
+                "Preview thumbnail failed: {}",
+                String::from_utf8_lossy(&result.stderr).trim()
+            ));
+        }
+        Ok(output.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn generate_preview_audio(
+    app: AppHandle,
+    path: String,
+    ffmpeg_path: Option<String>,
+) -> Result<String, String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let input = PathBuf::from(&path);
+    if !input.is_file() {
+        return Err(format!("Preview audio is missing: {path}"));
+    }
+    let ffmpeg = tool_path(
+        &app,
+        ffmpeg_path.as_deref().unwrap_or(""),
+        "ffmpeg/ffmpeg.exe",
+    )?;
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?
+        .join("edit-studio-proxies");
+    std::fs::create_dir_all(&cache)
+        .map_err(|error| format!("Unable to create audio preview cache: {error}"))?;
+    let mut hasher = DefaultHasher::new();
+    input.hash(&mut hasher);
+    std::fs::metadata(&input)
+        .ok()
+        .and_then(|metadata| metadata.modified().ok())
+        .hash(&mut hasher);
+    let output = cache.join(format!("{:016x}.mp3", hasher.finish()));
+    if output.is_file() && std::fs::metadata(&output).is_ok_and(|value| value.len() > 1024) {
+        return Ok(output.to_string_lossy().into_owned());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut command = std::process::Command::new(ffmpeg);
+        command
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+            .arg(&input)
+            .args(["-vn", "-c:a", "libmp3lame", "-b:a", "128k"])
+            .arg(&output);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
+        let result = command
+            .output()
+            .map_err(|error| format!("Unable to start audio preview: {error}"))?;
+        if !result.status.success() {
+            let _ = std::fs::remove_file(&output);
+            return Err(format!(
+                "Audio preview failed: {}",
+                String::from_utf8_lossy(&result.stderr).trim()
+            ));
+        }
+        Ok(output.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn version_line(path: &Path, arg: &str) -> Option<String> {
     let output = std::process::Command::new(path).arg(arg).output().ok()?;
     let text = if output.stdout.is_empty() {
@@ -249,6 +506,29 @@ fn version_line(path: &Path, arg: &str) -> Option<String> {
         .lines()
         .next()
         .map(str::to_string)
+}
+
+fn ffmpeg_component_names(path: &Path, flag: &str) -> Vec<String> {
+    let Ok(output) = std::process::Command::new(path)
+        .args(["-hide_banner", flag])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    let mut names: Vec<String> = text
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let flags = fields.next()?;
+            let name = fields.next()?;
+            (flags.len() >= 2 && !flags.starts_with('-') && name != "=").then(|| name.to_string())
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 fn detect_hdr_kind(video: &Value) -> Option<String> {
@@ -280,6 +560,8 @@ pub async fn detect_tools(app: AppHandle, refresh: Option<bool>) -> Result<ToolS
     tauri::async_runtime::spawn_blocking(move || {
         let inventory = hardware::inventory(&ffmpeg, refresh.unwrap_or(false));
         let scheduler = hardware::scheduler_status(&inventory);
+        let media_encoders = ffmpeg_component_names(&ffmpeg, "-encoders");
+        let media_muxers = ffmpeg_component_names(&ffmpeg, "-muxers");
         ToolStatus {
             ffmpeg: version_line(&ffmpeg, "-version"),
             ffprobe: version_line(&ffprobe, "-version"),
@@ -300,6 +582,8 @@ pub async fn detect_tools(app: AppHandle, refresh: Option<bool>) -> Result<ToolS
             hardware_decoders: inventory.decoders,
             hardware_devices: inventory.devices,
             scheduler,
+            media_encoders,
+            media_muxers,
         }
     })
     .await
@@ -525,7 +809,7 @@ struct PreparedJob {
     output: PathBuf,
     duration: f64,
     hardware_encoder: Option<String>,
-    cleanup: Option<PathBuf>,
+    cleanup: Vec<PathBuf>,
 }
 
 fn push(args: &mut Vec<OsString>, values: &[&str]) {
@@ -552,6 +836,120 @@ fn build_resize_filter(req: &JobRequest) -> String {
             "scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"
         ),
     }
+}
+
+fn ass_time(seconds: f64) -> String {
+    let total = (seconds.max(0.0) * 100.0).round() as u64;
+    format!(
+        "{}:{:02}:{:02}.{:02}",
+        total / 360_000,
+        (total / 6_000) % 60,
+        (total / 100) % 60,
+        total % 100
+    )
+}
+
+fn ass_color(hex: &str, opacity: f64) -> String {
+    let value = hex.trim_start_matches('#');
+    let (r, g, b) = if value.len() >= 6 {
+        (&value[0..2], &value[2..4], &value[4..6])
+    } else {
+        ("FF", "FF", "FF")
+    };
+    let alpha = ((1.0 - opacity.clamp(0.0, 1.0)) * 255.0).round() as u8;
+    format!("&H{alpha:02X}{b}{g}{r}")
+}
+
+fn ass_escape_text(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('{', "\\{")
+        .replace('}', "\\}")
+        .replace("\r\n", "\\N")
+        .replace(['\r', '\n'], "\\N")
+}
+
+fn write_text_track_ass(
+    output: &Path,
+    clips: &[EditTextClip],
+    width: u32,
+    height: u32,
+) -> Result<PathBuf, String> {
+    let path = output
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(format!(
+            ".pmt-{}-text.ass",
+            output
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or("edit-studio")
+                .replace(|value: char| !value.is_ascii_alphanumeric(), "")
+        ));
+    let mut ass = format!(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nScaledBorderAndShadow: yes\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+    );
+    for (index, clip) in clips.iter().enumerate() {
+        let font = if clip.font_family.trim().is_empty() {
+            "Microsoft JhengHei"
+        } else {
+            clip.font_family.as_str()
+        };
+        let border_style = if clip.background { 3 } else { 1 };
+        ass.push_str(&format!(
+            "Style: Text{index},{font},{},{},&H00FFFFFF,&H00000000,&H88000000,{},{},0,0,100,100,0,0,{border_style},{},{},5,20,20,20,1\n",
+            clip.font_size.clamp(12.0, 240.0),
+            ass_color(&clip.color, clip.opacity),
+            if clip.bold { -1 } else { 0 },
+            if clip.italic { -1 } else { 0 },
+            clip.outline.clamp(0.0, 12.0),
+            clip.shadow.clamp(0.0, 12.0),
+        ));
+    }
+    ass.push_str("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
+    for (index, clip) in clips.iter().enumerate() {
+        let x = (clip.x.clamp(0.0, 1.0) * width as f64).round();
+        let y = (clip.y.clamp(0.0, 1.0) * height as f64).round();
+        let alignment = match clip.align.as_str() {
+            "left" => 4,
+            "right" => 6,
+            _ => 5,
+        };
+        let fade_in = (clip.fade_in.max(0.0) * 1000.0).round() as u64;
+        let fade_out = (clip.fade_out.max(0.0) * 1000.0).round() as u64;
+        let motion = match clip.animation.as_str() {
+            "slide" => format!(
+                "\\move({},{x},{x},{y},0,{})",
+                (x - width as f64 * 0.08).round(),
+                fade_in.max(350)
+            ),
+            "pop" => format!(
+                "\\pos({x},{y})\\fscx70\\fscy70\\t(0,{},\\fscx100\\fscy100)",
+                fade_in.max(280)
+            ),
+            _ => format!("\\pos({x},{y})"),
+        };
+        let fade = if clip.animation == "none" && fade_in == 0 && fade_out == 0 {
+            String::new()
+        } else {
+            format!("\\fad({fade_in},{fade_out})")
+        };
+        ass.push_str(&format!(
+            "Dialogue: 0,{},{},Text{index},,0,0,0,,{{\\an{alignment}{motion}{fade}}}{}\n",
+            ass_time(clip.start),
+            ass_time(clip.start + clip.duration.max(0.1)),
+            ass_escape_text(&clip.text)
+        ));
+    }
+    std::fs::write(&path, ass.as_bytes())
+        .map_err(|error| format!("Unable to prepare Text Track: {error}"))?;
+    Ok(path)
+}
+
+fn subtitle_filter_path(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('\\', "/")
+        .replace(':', "\\:")
+        .replace('\'', "\\'")
 }
 
 fn prepare_photo_video(app: Option<&AppHandle>, req: &JobRequest) -> Result<PreparedJob, String> {
@@ -723,7 +1121,7 @@ fn prepare_photo_video(app: Option<&AppHandle>, req: &JobRequest) -> Result<Prep
         output,
         duration: image_count as f64 * duration,
         hardware_encoder,
-        cleanup: None,
+        cleanup: Vec::new(),
     })
 }
 
@@ -760,6 +1158,15 @@ fn prepare_smart_montage(
                 .collect()
         })
         .unwrap_or_default();
+    let text_clips: Vec<EditTextClip> = req
+        .options
+        .get("textClips")
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|error| format!("Invalid Text Track: {error}"))?
+        .unwrap_or_default();
+    let mut cleanup = Vec::new();
     let mut args: Vec<OsString> = vec!["-hide_banner".into(), "-y".into()];
     let mut source_infos = Vec::new();
     for clip in timeline {
@@ -842,9 +1249,15 @@ fn prepare_smart_montage(
         {
             chain.push_str("zscale=t=linear:npl=100,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=p=bt709:t=bt709:m=bt709:r=tv,format=yuv420p,");
         }
-        if fit == "fill" {
+        let clip_fit = clip.fit.as_deref().unwrap_or(fit);
+        if clip_fit == "fill" {
+            let scale = clip.crop_scale.clamp(1.0, 3.0);
+            let scaled_width = (width as f64 * scale).round() as u32;
+            let scaled_height = (height as f64 * scale).round() as u32;
             chain.push_str(&format!(
-                "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+                "scale={scaled_width}:{scaled_height}:force_original_aspect_ratio=increase,crop={width}:{height}:(iw-{width})*{}:(ih-{height})*{}",
+                clip.crop_x.clamp(0.0, 1.0),
+                clip.crop_y.clamp(0.0, 1.0)
             ));
         } else {
             chain.push_str(&format!(
@@ -902,18 +1315,37 @@ fn prepare_smart_montage(
         }
         let label = format!("clipaudio{index}");
         let start_ms = (clip_starts[index] * 1000.0).round() as u64;
-        filters.push_str(&format!(
-            "[{index}:a]asetpts=PTS-STARTPTS,atempo={},volume={},atrim=0:{},adelay={start_ms}:all=1[{label}];",
+        let fade_in = clip.audio_fade_in.clamp(0.0, clip.duration / 2.0);
+        let fade_out = clip.audio_fade_out.clamp(0.0, clip.duration / 2.0);
+        let mut audio_chain = format!(
+            "asetpts=PTS-STARTPTS,atempo={},volume={},atrim=0:{}",
             clip.speed.clamp(0.5, 4.0),
             clip.volume.clamp(0.0, 1.5),
             clip.duration.max(0.3)
+        );
+        if fade_in > 0.0 {
+            audio_chain.push_str(&format!(",afade=t=in:st=0:d={fade_in}"));
+        }
+        if fade_out > 0.0 {
+            audio_chain.push_str(&format!(
+                ",afade=t=out:st={}:d={fade_out}",
+                (clip.duration - fade_out).max(0.0)
+            ));
+        }
+        filters.push_str(&format!(
+            "[{index}:a]{audio_chain},adelay={start_ms}:all=1[{label}];"
         ));
         clip_audio_labels.push(label);
     }
     let mut previous = "v0".to_string();
     let mut visible_duration = timeline[0].duration.max(0.3);
+    let visual_output = if text_clips.is_empty() {
+        "vout"
+    } else {
+        "vbase"
+    };
     if timeline.len() == 1 {
-        filters.push_str("[v0]null[vout];");
+        filters.push_str(&format!("[v0]null[{visual_output}];"));
     } else {
         for (index, clip) in timeline.iter().enumerate().skip(1) {
             let transition = match clip.transition.as_str() {
@@ -931,44 +1363,69 @@ fn prepare_smart_montage(
             visible_duration += clip.duration.max(0.3) - transition_duration;
             previous = label;
         }
-        filters.push_str(&format!("[{previous}]null[vout];"));
+        filters.push_str(&format!("[{previous}]null[{visual_output}];"));
+    }
+    if !text_clips.is_empty() {
+        let ass_path = write_text_track_ass(&output, &text_clips, width, height)?;
+        let escaped = subtitle_filter_path(&ass_path);
+        filters.push_str(&format!("[vbase]subtitles='{escaped}'[vout];"));
+        cleanup.push(ass_path);
     }
     let music_start = timeline.len();
     let usable_music = music_paths
         .iter()
         .filter(|path| Path::new(path).is_file())
         .count();
+    let music_trim = opt_f64(req, "musicTrimStart", 0.0).max(0.0);
+    let music_volume = opt_f64(req, "musicVolume", 0.72).clamp(0.0, 1.5);
+    let music_fade_in = opt_f64(req, "musicFadeIn", 0.0).clamp(0.0, visible_duration / 2.0);
+    let music_fade_out = opt_f64(req, "musicFadeOut", 1.0).clamp(0.0, visible_duration / 2.0);
+    let music_chain = format!(
+        "atrim=start={music_trim}:duration={visible_duration},asetpts=PTS-STARTPTS,volume={music_volume},afade=t=in:st=0:d={music_fade_in},afade=t=out:st={}:d={music_fade_out}",
+        (visible_duration - music_fade_out).max(0.0)
+    );
     if usable_music == 1 {
-        filters.push_str(&format!(
-            "[{music_start}:a]atrim=0:{visible_duration},asetpts=PTS-STARTPTS,afade=t=out:st={}:d=1[musicbed];",
-            (visible_duration - 1.0).max(0.0)
-        ));
+        filters.push_str(&format!("[{music_start}:a]{music_chain}[musicbed];"));
     } else if usable_music > 1 {
         for index in 0..usable_music {
             filters.push_str(&format!("[{}:a]", music_start + index));
         }
         filters.push_str(&format!(
-            "concat=n={usable_music}:v=0:a=1,atrim=0:{visible_duration},asetpts=PTS-STARTPTS,afade=t=out:st={}:d=1[musicbed];",
-            (visible_duration - 1.0).max(0.0)
+            "concat=n={usable_music}:v=0:a=1,{music_chain}[musicbed];"
         ));
     }
     let has_audio_out = usable_music > 0 || !clip_audio_labels.is_empty();
     if has_audio_out {
-        let mut labels = Vec::new();
-        if usable_music > 0 {
-            labels.push("musicbed".to_string());
-        }
-        labels.extend(clip_audio_labels);
-        if labels.len() == 1 {
-            filters.push_str(&format!("[{}]anull[aout];", labels[0]));
-        } else {
-            for label in &labels {
+        let auto_ducking = req
+            .options
+            .get("autoDucking")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if auto_ducking && usable_music > 0 && !clip_audio_labels.is_empty() {
+            for label in &clip_audio_labels {
                 filters.push_str(&format!("[{label}]"));
             }
             filters.push_str(&format!(
-                "amix=inputs={}:duration=first:normalize=0,alimiter=limit=0.95[aout];",
-                labels.len()
+                "amix=inputs={}:duration=longest:normalize=0[clipmix];[clipmix]asplit=2[duckside][clipout];[musicbed][duckside]sidechaincompress=threshold=0.025:ratio=8:attack=20:release=450[ducked];[ducked][clipout]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout];",
+                clip_audio_labels.len()
             ));
+        } else {
+            let mut labels = Vec::new();
+            if usable_music > 0 {
+                labels.push("musicbed".to_string());
+            }
+            labels.extend(clip_audio_labels);
+            if labels.len() == 1 {
+                filters.push_str(&format!("[{}]anull[aout];", labels[0]));
+            } else {
+                for label in &labels {
+                    filters.push_str(&format!("[{label}]"));
+                }
+                filters.push_str(&format!(
+                    "amix=inputs={}:duration=first:normalize=0,alimiter=limit=0.95[aout];",
+                    labels.len()
+                ));
+            }
         }
     }
     if filters.ends_with(';') {
@@ -1016,7 +1473,7 @@ fn prepare_smart_montage(
         output,
         duration: visible_duration,
         hardware_encoder,
-        cleanup: None,
+        cleanup,
     })
 }
 
@@ -1061,7 +1518,7 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
     };
     let mut args: Vec<OsString> = Vec::new();
     push(&mut args, &["-hide_banner", "-y"]);
-    let mut cleanup = None;
+    let mut cleanup = Vec::new();
     let mut hardware_encoder = None;
     if req.action == "video.merge" {
         let concat = output
@@ -1117,7 +1574,7 @@ fn prepare_ffmpeg(app: &AppHandle, req: &JobRequest) -> Result<PreparedJob, Stri
             push_video_encoder(&mut args, req, encoder, "23", preserve_hdr);
             push(&mut args, &["-c:a", "aac"]);
         }
-        cleanup = Some(concat);
+        cleanup.push(concat);
     } else {
         if req.action == "video.extract_frames" && opt_str(req, "frameMode", "one") == "one" {
             push(&mut args, &["-ss", opt_str(req, "timestamp", "0")]);
@@ -1975,7 +2432,7 @@ pub async fn process_media_job(
                 Err(error) => return Err(error),
             }
         };
-        if let Some(cleanup) = &prepared.cleanup {
+        for cleanup in &prepared.cleanup {
             let _ = std::fs::remove_file(cleanup);
         }
         let original_bytes = request
@@ -2192,6 +2649,12 @@ mod tests {
                 source_duration: 0.0,
                 speed: 1.0,
                 volume: 0.0,
+                audio_fade_in: 0.0,
+                audio_fade_out: 0.0,
+                fit: None,
+                crop_x: 0.5,
+                crop_y: 0.5,
+                crop_scale: 1.0,
                 motion: "pan-right".into(),
                 transition: "cut".into(),
                 transition_duration: 0.0,
@@ -2212,6 +2675,12 @@ mod tests {
                 source_duration: 3.0,
                 speed: 1.5,
                 volume: 0.35,
+                audio_fade_in: 0.0,
+                audio_fade_out: 0.0,
+                fit: None,
+                crop_x: 0.5,
+                crop_y: 0.5,
+                crop_scale: 1.0,
                 motion: "auto".into(),
                 transition: "crossfade".into(),
                 transition_duration: 0.25,
@@ -2238,10 +2707,43 @@ mod tests {
                 "fit": "fit",
                 "quality": "balanced",
                 "hardwareEncoder": "cpu",
+                "textClips": [{
+                    "id": "title",
+                    "start": 0.2,
+                    "duration": 2.5,
+                    "text": "繁體中文 · ENGLISH · 日本語",
+                    "x": 0.5,
+                    "y": 0.75,
+                    "fontFamily": "Microsoft JhengHei",
+                    "fontSize": 40,
+                    "bold": true,
+                    "italic": false,
+                    "align": "center",
+                    "color": "#FFFFFF",
+                    "opacity": 1.0,
+                    "outline": 2,
+                    "shadow": 2,
+                    "background": true,
+                    "animation": "fade",
+                    "fadeIn": 0.2,
+                    "fadeOut": 0.3
+                }],
+                "musicVolume": 0.6,
+                "musicFadeIn": 0.2,
+                "musicFadeOut": 0.3,
+                "autoDucking": true,
                 "ffprobePath": ffprobe.to_string_lossy().into_owned()
             }),
         };
         let prepared = prepare_photo_video(None, &req).unwrap();
+        let args = prepared
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(args.contains("subtitles="));
+        assert!(args.contains("sidechaincompress"));
         assert!(
             Command::new(&ffmpeg)
                 .args(&prepared.args)

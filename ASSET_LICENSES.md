@@ -23,7 +23,7 @@ The following assets were generated specifically for Pixel Media Toolbox with th
 - Character: PIXIE, an adult creator-tech assistant with teal-black shoulder-length hair, amber clip, mint headset and navy/coral workwear.
 - States: Idle, Hello, Drag File, Thinking, Processing, Success, Error, Video, Image, Audio, PDF, PPTX, HTML, OCR, Subtitle, Download, Workflow, Sleep, Minimized and Neutral.
 - Method: generated specifically for this project with OpenAI ImageGen from an original written character brief, then deterministically separated into transparent state sprites by `scripts/prepare-pixie.py`.
-- Source: `public/assistant/pixie-sprite-sheet-v1.2.png`; prepared sheet: `public/assistant/pixie-sheet-v1.2.png`; production sprites: `public/assistant/pixie-*.png`.
+- Source: `public/assistant/pixie-sprite-sheet-v1.2.png`; prepared sheet: `public/assistant/pixie-sheet-v1.2.png`; production sprites: `public/assistant/pixie-*.png`. The v1.4 docked presentation uses the separately generated square-canvas, complete-character artwork at `public/assistant/pixie-fullbody.png`; compact state sprites remain available for the explicitly collapsed presentation and legacy state references.
 - License: MIT as original project artwork under the project copyright.
 - The assistant uses fixed local messages and is not a chatbot or generative feature at runtime.
 

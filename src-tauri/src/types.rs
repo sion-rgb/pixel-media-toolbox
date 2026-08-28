@@ -42,6 +42,7 @@ pub struct ProgressPayload {
 #[serde(rename_all = "camelCase")]
 pub struct MediaInfo {
     pub path: String,
+    pub media_type: String,
     pub duration: f64,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -59,6 +60,10 @@ pub struct MediaInfo {
     pub color_space: Option<String>,
     pub hdr_kind: Option<String>,
     pub is_hdr: bool,
+    pub has_alpha: bool,
+    pub is_animated: bool,
+    pub frame_count: Option<u64>,
+    pub metadata_count: usize,
     pub audio_streams: Vec<AudioStream>,
     pub size: u64,
 }
@@ -87,6 +92,8 @@ pub struct ToolStatus {
     pub hardware_decoders: Vec<String>,
     pub hardware_devices: Vec<HardwareDevice>,
     pub scheduler: HardwareSchedulerStatus,
+    pub media_encoders: Vec<String>,
+    pub media_muxers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -167,6 +174,18 @@ pub struct MontageClip {
     pub speed: f64,
     #[serde(default)]
     pub volume: f64,
+    #[serde(default)]
+    pub audio_fade_in: f64,
+    #[serde(default)]
+    pub audio_fade_out: f64,
+    #[serde(default)]
+    pub fit: Option<String>,
+    #[serde(default)]
+    pub crop_x: f64,
+    #[serde(default)]
+    pub crop_y: f64,
+    #[serde(default = "default_crop_scale")]
+    pub crop_scale: f64,
     #[serde(default = "default_montage_motion")]
     pub motion: String,
     pub transition: String,
@@ -178,6 +197,34 @@ pub struct MontageClip {
     #[serde(default)]
     pub suggested_ins: Vec<f64>,
     pub reason: String,
+}
+
+fn default_crop_scale() -> f64 {
+    1.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditTextClip {
+    pub id: String,
+    pub start: f64,
+    pub duration: f64,
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub font_family: String,
+    pub font_size: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub align: String,
+    pub color: String,
+    pub opacity: f64,
+    pub outline: f64,
+    pub shadow: f64,
+    pub background: bool,
+    pub animation: String,
+    pub fade_in: f64,
+    pub fade_out: f64,
 }
 
 fn default_montage_speed() -> f64 {

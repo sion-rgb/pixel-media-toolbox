@@ -1,6 +1,8 @@
 export type Locale = "zh-TW" | "en" | "ja";
 export type NavId =
   | "home"
+  | "convert"
+  | "edit"
   | "download"
   | "video"
   | "image"
@@ -165,6 +167,7 @@ export interface HistoryItem {
 
 export interface MediaInfo {
   path: string;
+  mediaType: "video" | "audio" | "image" | "animation" | "unknown";
   duration: number;
   width?: number;
   height?: number;
@@ -183,6 +186,10 @@ export interface MediaInfo {
   colorSpace?: string;
   hdrKind?: string;
   isHdr: boolean;
+  hasAlpha: boolean;
+  isAnimated: boolean;
+  frameCount?: number;
+  metadataCount: number;
   audioStreams: {
     index: number;
     codec: string;
@@ -204,6 +211,8 @@ export interface ToolStatus {
   hardwareDecoders: string[];
   hardwareDevices: HardwareDevice[];
   scheduler: HardwareSchedulerStatus;
+  mediaEncoders: string[];
+  mediaMuxers: string[];
 }
 export interface HardwareCapability {
   id: string;
@@ -263,6 +272,12 @@ export interface MontageClip {
   sourceDuration: number;
   speed: number;
   volume: number;
+  audioFadeIn?: number;
+  audioFadeOut?: number;
+  fit?: "fit" | "fill" | "blur";
+  cropX?: number;
+  cropY?: number;
+  cropScale?: number;
   motion: "auto" | "zoom-in" | "zoom-out" | "pan-left" | "pan-right" | "still";
   transition: "cut" | "fade" | "crossfade" | "dissolve" | "slide";
   transitionDuration: number;
@@ -271,6 +286,66 @@ export interface MontageClip {
   thumbnailPath?: string;
   suggestedIns: number[];
   reason: string;
+}
+
+export interface EditTextClip {
+  id: string;
+  start: number;
+  duration: number;
+  text: string;
+  x: number;
+  y: number;
+  fontFamily: string;
+  fontSize: number;
+  bold: boolean;
+  italic: boolean;
+  align: "left" | "center" | "right";
+  color: string;
+  opacity: number;
+  outline: number;
+  shadow: number;
+  background: boolean;
+  animation: "none" | "fade" | "slide" | "pop";
+  fadeIn: number;
+  fadeOut: number;
+}
+
+export interface EditProject {
+  format: "pixel-media-toolbox-edit-project";
+  version: 1;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  projectPath?: string;
+  mode: "manual" | "auto";
+  aspectRatio: "16:9" | "9:16" | "1:1";
+  outputSize: string;
+  previewQuality: "auto" | "low" | "medium" | "high";
+  mediaBin: string[];
+  visualTrack: MontageClip[];
+  textTrack: EditTextClip[];
+  musicTrack: string[];
+  musicVolume: number;
+  musicTrimStart: number;
+  musicFadeIn: number;
+  musicFadeOut: number;
+  autoDucking: boolean;
+  safeArea: boolean;
+  style: string;
+  targetDuration: number;
+  locks: string[];
+  exportSettings: {
+    quality: string;
+    fit: string;
+    hdrMode: string;
+  };
+  autoEditState?: MontageAnalysisResult;
+}
+
+export interface RecentProject {
+  path: string;
+  name: string;
+  updatedAt: string;
 }
 export interface EnergyPoint {
   time: number;

@@ -8,6 +8,8 @@ import { PdfWorkspace } from "./components/PdfWorkspace";
 import { Assistant } from "./components/Assistant";
 import { CreatorWorkspace } from "./components/CreatorWorkspace";
 import { WorkflowWorkspace } from "./components/WorkflowWorkspace";
+import { UniversalConverter } from "./components/UniversalConverter";
+import { EditStudioWorkspace } from "./components/EditStudioWorkspace";
 import { HomePage } from "./pages/HomePage";
 import { CategoryPage } from "./pages/CategoryPage";
 import { RecentPage } from "./pages/RecentPage";
@@ -145,6 +147,14 @@ function App() {
     setSelectedTool(tool);
   };
   const chooseQuickTool = (id: string) => {
+    if (["media.convert", "video.convert", "video.extract_audio", "video.extract_frames", "image.convert", "image.webp_avif", "audio.convert", "audio.extract"].includes(id)) {
+      navigate("convert");
+      return;
+    }
+    if (["video.edit_studio", "video.photo_video"].includes(id)) {
+      navigate("edit");
+      return;
+    }
     const tool = toolById(id);
     if (!tool) return;
     if (tool.category === "download") {
@@ -250,6 +260,22 @@ function App() {
             onNavigate={navigate}
             onQuickTool={chooseQuickTool}
           />
+        ) : active === "convert" ? (
+          <UniversalConverter
+            files={files}
+            onFiles={setFiles}
+            settings={settings}
+            enqueue={enqueue}
+            toolStatus={toolStatus}
+          />
+        ) : active === "edit" ? (
+          <EditStudioWorkspace
+            tool={toolById("video.edit_studio")!}
+            files={files}
+            onFiles={setFiles}
+            settings={settings}
+            enqueue={enqueue}
+          />
         ) : active === "download" ? (
           <DownloadPage
             settings={settings}
@@ -271,8 +297,16 @@ function App() {
             onRunAgain={(item) => {
               const tool = toolById(item.action);
               if (tool) {
-                setActive(tool.category);
-                setSelectedTool(tool);
+                if (["video.convert", "video.extract_audio", "video.extract_frames", "image.convert", "image.webp_avif", "audio.convert", "audio.extract", "media.convert"].includes(tool.id)) {
+                  setActive("convert");
+                  setSelectedTool(undefined);
+                } else if (["video.photo_video", "video.edit_studio"].includes(tool.id)) {
+                  setActive("edit");
+                  setSelectedTool(undefined);
+                } else {
+                  setActive(tool.category);
+                  setSelectedTool(tool);
+                }
                 setFiles(item.inputPath.split(" | "));
               }
             }}
@@ -299,7 +333,7 @@ function App() {
       />
       <Assistant
         active={active}
-        activeToolId={selectedTool?.id || (active === "download" ? "download.media" : undefined)}
+        activeToolId={selectedTool?.id || (active === "download" ? "download.media" : active === "convert" ? "media.convert" : active === "edit" ? "video.edit_studio" : undefined)}
         files={files}
         jobs={queue.jobs}
         settings={settings}

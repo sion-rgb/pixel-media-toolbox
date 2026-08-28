@@ -45,7 +45,11 @@ export function DropZone({
           </strong>
           <span>
             {files.length === 1
-              ? files[0]
+              ? l(
+                  "已在本機分析 · 來源路徑保持私密",
+                  "Analyzed locally · source path stays private",
+                  "ローカル解析済み · 元のパスは非表示",
+                )
               : l(
                   "已啟用批次處理",
                   "Batch processing is enabled",

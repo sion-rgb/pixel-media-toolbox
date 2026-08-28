@@ -2,15 +2,13 @@ import type { NavId, ToolDefinition } from "../types";
 
 export const navItems: { id: NavId; labelKey: string; icon: string }[] = [
   { id: "home", labelKey: "nav.home", icon: "⌂" },
-  { id: "video", labelKey: "nav.video", icon: "▶" },
-  { id: "image", labelKey: "nav.image", icon: "▧" },
-  { id: "audio", labelKey: "nav.audio", icon: "♫" },
+  { id: "convert", labelKey: "nav.convert", icon: "⇄" },
+  { id: "edit", labelKey: "nav.edit", icon: "✂" },
   { id: "document", labelKey: "nav.document", icon: "DOC" },
   { id: "subtitle", labelKey: "nav.subtitle", icon: "▤" },
   { id: "download", labelKey: "nav.download", icon: "↓" },
   { id: "workflow", labelKey: "nav.workflow", icon: "◇" },
-  { id: "design", labelKey: "nav.design", icon: "✦" },
-  { id: "web", labelKey: "nav.web", icon: "◎" },
+  { id: "design", labelKey: "nav.designWeb", icon: "✦" },
   { id: "recent", labelKey: "nav.recent", icon: "↺" },
   { id: "settings", labelKey: "nav.settings", icon: "⚙" },
   { id: "about", labelKey: "nav.about", icon: "i" },
@@ -24,6 +22,16 @@ export const categoryCopy: Record<
     titleKey: "category.download.title",
     subtitleKey: "category.download.subtitle",
     icon: "↓",
+  },
+  convert: {
+    titleKey: "category.convert.title",
+    subtitleKey: "category.convert.subtitle",
+    icon: "⇄",
+  },
+  edit: {
+    titleKey: "category.edit.title",
+    subtitleKey: "category.edit.subtitle",
+    icon: "✂",
   },
   video: {
     titleKey: "category.video.title",
@@ -85,6 +93,24 @@ const tool = (
   ...extra,
 });
 export const tools: ToolDefinition[] = [
+  tool(
+    "media.convert",
+    "convert",
+    "CONVERT",
+    "Inspect real media streams and show every valid video, audio, image or animation output.",
+    "⇄",
+    ["video", "audio", "image", "animation"],
+    { batch: true },
+  ),
+  tool(
+    "video.edit_studio",
+    "edit",
+    "EDIT STUDIO",
+    "Create a manual project or let Auto Edit build the first cut, then refine one shared timeline.",
+    "✂",
+    ["photo", "video", "music"],
+    { multiRequired: false },
+  ),
   tool(
     "video.compress",
     "video",
@@ -553,7 +579,7 @@ export const toolsFor = (category: string) =>
 export const toolById = (id: string) => tools.find((entry) => entry.id === id);
 export function categoryForPath(path: string): NavId | undefined {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (["mp4", "mov", "mkv", "avi", "webm", "m4v"].includes(ext)) return "video";
+  if (["mp4", "mov", "mkv", "avi", "webm", "m4v", "mpg", "mpeg", "mts", "m2ts", "ts", "vob", "mxf", "wmv", "flv", "3gp", "h264", "h265", "hevc"].includes(ext)) return "convert";
   if (
     [
       "jpg",
@@ -568,8 +594,8 @@ export function categoryForPath(path: string): NavId | undefined {
       "gif",
     ].includes(ext)
   )
-    return "image";
-  if (["mp3", "wav", "aac", "flac", "ogg", "m4a"].includes(ext)) return "audio";
+    return "convert";
+  if (["mp3", "wav", "aac", "flac", "ogg", "m4a", "opus", "aiff", "alac", "ac3", "eac3", "wma"].includes(ext)) return "convert";
   if (["pdf", "html", "htm", "md", "markdown"].includes(ext)) return "document";
   if (["srt", "vtt", "ass", "ssa"].includes(ext)) return "subtitle";
   if (ext === "svg") return "design";

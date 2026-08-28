@@ -7,6 +7,7 @@ mod media;
 mod montage;
 mod paths;
 mod pdf_tools;
+mod project;
 mod storage;
 mod subtitles;
 mod types;
@@ -29,11 +30,21 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             media::inspect_media,
+            media::generate_preview_proxy,
+            media::generate_preview_thumbnail,
+            media::generate_preview_audio,
             media::detect_tools,
             media::read_metadata,
             media::process_media_job,
             media::cancel_job,
             montage::analyze_smart_montage,
+            project::save_edit_project,
+            project::load_edit_project,
+            project::autosave_edit_project,
+            project::recover_edit_project,
+            project::clear_edit_recovery,
+            project::list_recent_projects,
+            project::missing_project_media,
             paths::suggest_output,
             paths::suggest_named_output,
             download::analyze_download,

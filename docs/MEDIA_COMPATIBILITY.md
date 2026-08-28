@@ -1,4 +1,4 @@
-# Media Compatibility — v1.3.1
+# Media Compatibility — v1.4.0
 
 Pixel Media Toolbox uses the bundled FFprobe and FFmpeg binaries as the authority. A known extension only allows file selection; the backend still probes the streams and rejects unreadable or incompatible input before building a job.
 
