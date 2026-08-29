@@ -1,11 +1,12 @@
 use crate::pdf_tools::{resolve_pdfium, resolve_qpdf, with_pdfium};
+use crate::subprocess::std_command;
 use crate::types::{JobRequest, JobResult, ProgressPayload};
 use pdfium_render::prelude::*;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -77,13 +78,8 @@ fn file_url(path: &Path) -> String {
 }
 fn edge_run(args: &[OsString]) -> Result<(), String> {
     let edge = edge_path()?;
-    let mut command = Command::new(edge);
+    let mut command = std_command(edge);
     command.args(args).stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
     let output = command
         .output()
         .map_err(|e| format!("Unable to start Chromium renderer: {e}"))?;
@@ -408,7 +404,7 @@ fn run_tesseract(
 ) -> Result<PathBuf, String> {
     let exe = tesseract_path(app)?;
     let data = exe.parent().unwrap().join("tessdata");
-    let mut command = Command::new(exe);
+    let mut command = std_command(exe);
     command
         .arg(input)
         .arg(output_base)
@@ -493,7 +489,7 @@ fn ocr_job(
         args.extend(pdfs.iter().map(|p| p.as_os_str().to_os_string()));
         args.push(OsString::from("--"));
         args.push(output.as_os_str().to_os_string());
-        let result = Command::new(qpdf)
+        let result = std_command(qpdf)
             .args(args)
             .output()
             .map_err(|e| e.to_string())?;

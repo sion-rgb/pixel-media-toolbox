@@ -5,7 +5,7 @@ const en: Dictionary = {
   "app.tagline": "FAST · LOCAL · PRIVATE",
   "app.subtitle": "Creator tools without creator-tool complexity.",
   "app.local": "LOCAL + PRIVATE",
-  "app.version": "v1.4.1",
+  "app.version": "v1.4.4",
   "nav.home": "HOME",
   "nav.download": "DOWNLOAD",
   "nav.convert": "CONVERT",

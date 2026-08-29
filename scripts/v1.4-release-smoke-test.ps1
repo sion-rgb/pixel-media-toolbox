@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 $PackageRoot = [System.IO.Path]::GetFullPath($PackageRoot)
 if (-not $OutputDirectory) {
-  $OutputDirectory = Join-Path (Split-Path $PSScriptRoot -Parent) "artifacts\qa-v1.4.1\packaged-runtime"
+  $OutputDirectory = Join-Path (Split-Path $PSScriptRoot -Parent) "artifacts\qa-v1.4.4\packaged-runtime"
 }
 $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
 [System.IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null

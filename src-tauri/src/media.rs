@@ -1,9 +1,11 @@
+use crate::cache;
 use crate::design;
 use crate::document;
 use crate::download;
 use crate::hardware;
 use crate::paths::{ensure_output, managed_tool_path, tool_path};
 use crate::pdf_tools;
+use crate::subprocess::{std_command, tokio_command};
 use crate::subtitles;
 use crate::types::{
     AudioStream, EditTextClip, JobRequest, JobResult, MediaInfo, MontageClip, ProgressPayload,
@@ -12,8 +14,6 @@ use crate::types::{
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{
@@ -23,7 +23,6 @@ use std::sync::{
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
-use tokio::process::Command;
 
 pub struct ProcessState {
     cancelled: Mutex<HashMap<String, Arc<AtomicBool>>>,
@@ -83,7 +82,10 @@ pub fn inspect_media_sync(ffprobe: &Path, path: &Path) -> Result<MediaInfo, Stri
     if !path.is_file() {
         return Err(format!("Media file does not exist: {}", path.display()));
     }
-    let output = std::process::Command::new(ffprobe)
+    if let Some(info) = cache::media_info(path, ffprobe) {
+        return Ok(info);
+    }
+    let output = std_command(ffprobe)
         .args([
             "-v",
             "error",
@@ -200,7 +202,7 @@ pub fn inspect_media_sync(ffprobe: &Path, path: &Path) -> Result<MediaInfo, Stri
             .filter_map(|stream| stream.get("tags").and_then(Value::as_object))
             .map(serde_json::Map::len)
             .sum::<usize>();
-    Ok(MediaInfo {
+    let info = MediaInfo {
         path: path.to_string_lossy().into_owned(),
         media_type: media_type.into(),
         duration,
@@ -273,7 +275,9 @@ pub fn inspect_media_sync(ffprobe: &Path, path: &Path) -> Result<MediaInfo, Stri
         metadata_count,
         audio_streams,
         size: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
-    })
+    };
+    cache::store_media_info(path, ffprobe, &info);
+    Ok(info)
 }
 
 #[tauri::command]
@@ -299,7 +303,6 @@ pub async fn generate_preview_proxy(
     quality: String,
     ffmpeg_path: Option<String>,
 ) -> Result<String, String> {
-    use std::hash::{DefaultHasher, Hash, Hasher};
     let input = PathBuf::from(&path);
     if !input.is_file() {
         return Err(format!("Preview source is missing: {path}"));
@@ -316,14 +319,8 @@ pub async fn generate_preview_proxy(
         .join("edit-studio-proxies");
     std::fs::create_dir_all(&cache)
         .map_err(|error| format!("Unable to create preview cache: {error}"))?;
-    let modified = std::fs::metadata(&input)
-        .ok()
-        .and_then(|metadata| metadata.modified().ok());
-    let mut hasher = DefaultHasher::new();
-    input.hash(&mut hasher);
-    modified.hash(&mut hasher);
-    quality.hash(&mut hasher);
-    let output = cache.join(format!("{:016x}.mp4", hasher.finish()));
+    let key = cache::file_signature(&input, &format!("edit-proxy-v2-{quality}"))?;
+    let output = cache.join(format!("{key}.mp4"));
     if output.is_file() && std::fs::metadata(&output).is_ok_and(|value| value.len() > 4096) {
         return Ok(output.to_string_lossy().into_owned());
     }
@@ -334,7 +331,7 @@ pub async fn generate_preview_proxy(
         _ => 720,
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let mut command = std::process::Command::new(ffmpeg);
+        let mut command = std_command(ffmpeg);
         command
             .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
             .arg(&input)
@@ -354,8 +351,6 @@ pub async fn generate_preview_proxy(
                 "+faststart",
             ])
             .arg(&output);
-        #[cfg(windows)]
-        command.creation_flags(0x08000000);
         let result = command
             .output()
             .map_err(|error| format!("Unable to start preview proxy: {error}"))?;
@@ -378,7 +373,6 @@ pub async fn generate_preview_thumbnail(
     path: String,
     ffmpeg_path: Option<String>,
 ) -> Result<String, String> {
-    use std::hash::{DefaultHasher, Hash, Hasher};
     let input = PathBuf::from(&path);
     if !input.is_file() {
         return Err(format!("Preview source is missing: {path}"));
@@ -395,18 +389,13 @@ pub async fn generate_preview_thumbnail(
         .join("edit-studio-proxies");
     std::fs::create_dir_all(&cache)
         .map_err(|error| format!("Unable to create thumbnail cache: {error}"))?;
-    let mut hasher = DefaultHasher::new();
-    input.hash(&mut hasher);
-    std::fs::metadata(&input)
-        .ok()
-        .and_then(|metadata| metadata.modified().ok())
-        .hash(&mut hasher);
-    let output = cache.join(format!("{:016x}.jpg", hasher.finish()));
+    let key = cache::file_signature(&input, "edit-thumbnail-v2")?;
+    let output = cache.join(format!("{key}.jpg"));
     if output.is_file() && std::fs::metadata(&output).is_ok_and(|value| value.len() > 512) {
         return Ok(output.to_string_lossy().into_owned());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let mut command = std::process::Command::new(ffmpeg);
+        let mut command = std_command(ffmpeg);
         command
             .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
             .arg(&input)
@@ -419,8 +408,6 @@ pub async fn generate_preview_thumbnail(
                 "3",
             ])
             .arg(&output);
-        #[cfg(windows)]
-        command.creation_flags(0x08000000);
         let result = command
             .output()
             .map_err(|error| format!("Unable to start preview thumbnail: {error}"))?;
@@ -443,7 +430,6 @@ pub async fn generate_preview_audio(
     path: String,
     ffmpeg_path: Option<String>,
 ) -> Result<String, String> {
-    use std::hash::{DefaultHasher, Hash, Hasher};
     let input = PathBuf::from(&path);
     if !input.is_file() {
         return Err(format!("Preview audio is missing: {path}"));
@@ -460,25 +446,18 @@ pub async fn generate_preview_audio(
         .join("edit-studio-proxies");
     std::fs::create_dir_all(&cache)
         .map_err(|error| format!("Unable to create audio preview cache: {error}"))?;
-    let mut hasher = DefaultHasher::new();
-    input.hash(&mut hasher);
-    std::fs::metadata(&input)
-        .ok()
-        .and_then(|metadata| metadata.modified().ok())
-        .hash(&mut hasher);
-    let output = cache.join(format!("{:016x}.mp3", hasher.finish()));
+    let key = cache::file_signature(&input, "edit-audio-v2")?;
+    let output = cache.join(format!("{key}.mp3"));
     if output.is_file() && std::fs::metadata(&output).is_ok_and(|value| value.len() > 1024) {
         return Ok(output.to_string_lossy().into_owned());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let mut command = std::process::Command::new(ffmpeg);
+        let mut command = std_command(ffmpeg);
         command
             .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
             .arg(&input)
             .args(["-vn", "-c:a", "libmp3lame", "-b:a", "128k"])
             .arg(&output);
-        #[cfg(windows)]
-        command.creation_flags(0x08000000);
         let result = command
             .output()
             .map_err(|error| format!("Unable to start audio preview: {error}"))?;
@@ -496,7 +475,7 @@ pub async fn generate_preview_audio(
 }
 
 fn version_line(path: &Path, arg: &str) -> Option<String> {
-    let output = std::process::Command::new(path).arg(arg).output().ok()?;
+    let output = std_command(path).arg(arg).output().ok()?;
     let text = if output.stdout.is_empty() {
         &output.stderr
     } else {
@@ -509,10 +488,7 @@ fn version_line(path: &Path, arg: &str) -> Option<String> {
 }
 
 fn ffmpeg_component_names(path: &Path, flag: &str) -> Vec<String> {
-    let Ok(output) = std::process::Command::new(path)
-        .args(["-hide_banner", flag])
-        .output()
-    else {
+    let Ok(output) = std_command(path).args(["-hide_banner", flag]).output() else {
         return Vec::new();
     };
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -557,8 +533,10 @@ pub async fn detect_tools(app: AppHandle, refresh: Option<bool>) -> Result<ToolS
     let deno = tool_path(&app, "", "downloader/deno.exe")?;
     let qpdf = tool_path(&app, "", "pdf/qpdf/qpdf.exe")?;
     let pdfium = tool_path(&app, "", "pdf/pdfium/pdfium.dll")?;
+    let hardware_cache = cache::hardware_cache_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let inventory = hardware::inventory(&ffmpeg, refresh.unwrap_or(false));
+        let inventory =
+            hardware::inventory_cached(&ffmpeg, &hardware_cache, refresh.unwrap_or(false));
         let scheduler = hardware::scheduler_status(&inventory);
         let media_encoders = ffmpeg_component_names(&ffmpeg, "-encoders");
         let media_muxers = ffmpeg_component_names(&ffmpeg, "-muxers");
@@ -602,7 +580,7 @@ pub async fn read_metadata(
         "exiftool/exiftool.exe",
     )?;
     tauri::async_runtime::spawn_blocking(move || {
-        let output = std::process::Command::new(exif)
+        let output = std_command(exif)
             .args(["-json", "-G1", "-n", "-charset", "filename=UTF8"])
             .arg(&path)
             .output()
@@ -2121,16 +2099,12 @@ async fn run_ffmpeg(
     token: Arc<AtomicBool>,
 ) -> Result<String, String> {
     let ffmpeg = tool_path(app, opt_str(req, "ffmpegPath", ""), "ffmpeg/ffmpeg.exe")?;
-    let mut command = Command::new(&ffmpeg);
+    let mut command = tokio_command(&ffmpeg);
     command
         .args(&prepared.args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        command.creation_flags(0x08000000);
-    }
     let mut child = command
         .spawn()
         .map_err(|e| format!("Unable to start FFmpeg: {e}"))?;
@@ -2252,7 +2226,7 @@ fn process_special(app: &AppHandle, req: &JobRequest) -> Result<Option<JobResult
                     "removeGps"
                 },
             );
-            let mut cmd = std::process::Command::new(exif);
+            let mut cmd = std_command(exif);
             cmd.args(["-overwrite_original", "-charset", "filename=UTF8"]);
             match operation {
                 "removeAll" => {
@@ -2478,7 +2452,6 @@ pub async fn process_media_job(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
     #[test]
     fn parses_fractional_frame_rate() {
         assert!((parse_fps("30000/1001").unwrap() - 29.970).abs() < 0.01);
@@ -2572,7 +2545,7 @@ mod tests {
         let music = dir.path().join("music.wav");
         let output = dir.path().join("smart.mp4");
         assert!(
-            Command::new(&ffmpeg)
+            std_command(&ffmpeg)
                 .args([
                     "-hide_banner",
                     "-loglevel",
@@ -2591,7 +2564,7 @@ mod tests {
                 .success()
         );
         assert!(
-            Command::new(&ffmpeg)
+            std_command(&ffmpeg)
                 .args([
                     "-hide_banner",
                     "-loglevel",
@@ -2619,7 +2592,7 @@ mod tests {
                 .success()
         );
         assert!(
-            Command::new(&ffmpeg)
+            std_command(&ffmpeg)
                 .args([
                     "-hide_banner",
                     "-loglevel",
@@ -2745,7 +2718,7 @@ mod tests {
         assert!(args.contains("subtitles="));
         assert!(args.contains("sidechaincompress"));
         assert!(
-            Command::new(&ffmpeg)
+            std_command(&ffmpeg)
                 .args(&prepared.args)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())

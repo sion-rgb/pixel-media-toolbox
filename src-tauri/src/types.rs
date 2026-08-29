@@ -68,6 +68,14 @@ pub struct MediaInfo {
     pub size: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStatus {
+    pub bytes: u64,
+    pub files: usize,
+    pub media_entries: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioStream {

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AppSettings,
+  CacheStatus,
   DownloadInfo,
   DownloaderUpdateStatus,
   DuplicateItem,
@@ -87,6 +88,8 @@ export const inspectMedia = (path: string, ffprobePath = "") =>
   });
 export const detectTools = (refresh = false) =>
   invoke<ToolStatus>("detect_tools", { refresh });
+export const getCacheStatus = () => invoke<CacheStatus>("cache_status");
+export const clearAppCache = () => invoke<CacheStatus>("clear_cache");
 export const analyzeSmartMontage = (request: {
   media: string[];
   music: string[];

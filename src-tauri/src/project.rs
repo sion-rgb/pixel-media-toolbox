@@ -3,6 +3,9 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
+const PROJECT_FORMAT: &str = "pixel-media-toolbox-edit-project";
+const CURRENT_PROJECT_VERSION: u64 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecentProject {
@@ -104,19 +107,33 @@ fn remember(app: &AppHandle, path: &Path, project: &Value) -> Result<(), String>
         .map_err(|error| format!("Unable to update recent projects: {error}"))
 }
 
-fn validate_project(project: &Value) -> Result<(), String> {
-    if project.get("format").and_then(Value::as_str) != Some("pixel-media-toolbox-edit-project") {
+fn migrate_project(mut project: Value) -> Result<Value, String> {
+    if project.get("format").and_then(Value::as_str) != Some(PROJECT_FORMAT) {
         return Err("This is not a Pixel Media Toolbox Edit Studio project".into());
     }
-    if project.get("version").and_then(Value::as_u64).unwrap_or(0) > 1 {
+    let mut version = project.get("version").and_then(Value::as_u64).unwrap_or(0);
+    if version > CURRENT_PROJECT_VERSION {
         return Err("This project was created by a newer unsupported version".into());
     }
-    Ok(())
+    while version < CURRENT_PROJECT_VERSION {
+        match version {
+            0 => {
+                project["version"] = Value::from(1);
+                version = 1;
+            }
+            _ => {
+                return Err(format!(
+                    "No migration is available for project version {version}"
+                ));
+            }
+        }
+    }
+    Ok(project)
 }
 
 #[tauri::command]
 pub fn save_edit_project(app: AppHandle, path: String, project: Value) -> Result<String, String> {
-    validate_project(&project)?;
+    let project = migrate_project(project)?;
     let path = normalize_project_path(&path);
     atomic_write(&path, &project)?;
     remember(&app, &path, &project)?;
@@ -129,14 +146,14 @@ pub fn load_edit_project(app: AppHandle, path: String) -> Result<Value, String> 
     let bytes = std::fs::read(&path).map_err(|error| format!("Unable to open project: {error}"))?;
     let project: Value =
         serde_json::from_slice(&bytes).map_err(|error| format!("Invalid project file: {error}"))?;
-    validate_project(&project)?;
+    let project = migrate_project(project)?;
     remember(&app, &path, &project)?;
     Ok(project)
 }
 
 #[tauri::command]
 pub fn autosave_edit_project(app: AppHandle, project: Value) -> Result<String, String> {
-    validate_project(&project)?;
+    let project = migrate_project(project)?;
     let path = autosave_path(&app)?;
     atomic_write(&path, &project)?;
     Ok(path.to_string_lossy().into_owned())
@@ -150,8 +167,7 @@ pub fn recover_edit_project(app: AppHandle) -> Result<Option<Value>, String> {
     }
     let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
     let project: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    validate_project(&project)?;
-    Ok(Some(project))
+    Ok(Some(migrate_project(project)?))
 }
 
 #[tauri::command]
@@ -199,6 +215,23 @@ mod tests {
 
     #[test]
     fn rejects_non_project_json() {
-        assert!(validate_project(&serde_json::json!({ "format": "other" })).is_err());
+        assert!(migrate_project(serde_json::json!({ "format": "other" })).is_err());
+    }
+
+    #[test]
+    fn legacy_projects_use_the_explicit_migration_path() {
+        let project = migrate_project(serde_json::json!({
+            "format": PROJECT_FORMAT,
+            "name": "Legacy"
+        }))
+        .unwrap();
+        assert_eq!(project["version"], 1);
+        assert!(
+            migrate_project(serde_json::json!({
+                "format": PROJECT_FORMAT,
+                "version": 99
+            }))
+            .is_err()
+        );
     }
 }

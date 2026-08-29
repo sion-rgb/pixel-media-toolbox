@@ -1,3 +1,4 @@
+mod cache;
 mod design;
 mod document;
 mod download;
@@ -9,6 +10,7 @@ mod paths;
 mod pdf_tools;
 mod project;
 mod storage;
+mod subprocess;
 mod subtitles;
 mod types;
 mod web_tools;
@@ -26,6 +28,8 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             app.manage(StorageState::new(&data_dir.join("pixel-media-toolbox.db"))?);
+            let cache_dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+            std::thread::spawn(move || cache::maintain(&cache_dir));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -37,6 +41,8 @@ pub fn run() {
             media::read_metadata,
             media::process_media_job,
             media::cancel_job,
+            cache::cache_status,
+            cache::clear_cache,
             montage::analyze_smart_montage,
             project::save_edit_project,
             project::load_edit_project,

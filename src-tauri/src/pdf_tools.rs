@@ -1,4 +1,5 @@
 use crate::paths::{ensure_output, tool_path, unique_output};
+use crate::subprocess::{std_command, tokio_command};
 use crate::types::{JobRequest, JobResult, PdfInfo, ProgressPayload};
 use image::{DynamicImage, ImageFormat};
 use once_cell::sync::OnceCell;
@@ -7,8 +8,6 @@ use printpdf::{Mm, Op, PdfDocument, PdfPage, PdfSaveOptions, Pt, RawImage, XObje
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{
@@ -18,7 +17,6 @@ use std::sync::{
 use std::time::{Instant, SystemTime};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncReadExt;
-use tokio::process::Command;
 
 fn option<'a>(request: &'a JobRequest, key: &str, fallback: &'a str) -> &'a str {
     request
@@ -51,10 +49,8 @@ pub(crate) fn resolve_pdfium(
 }
 
 fn sync_command(path: &Path, args: &[OsString]) -> Result<std::process::Output, String> {
-    let mut command = std::process::Command::new(path);
+    let mut command = std_command(path);
     command.args(args).stdin(Stdio::null());
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
     command
         .output()
         .map_err(|e| format!("Unable to start qpdf: {e}"))
@@ -281,15 +277,13 @@ async fn run_qpdf(
     args: &[OsString],
     token: Arc<AtomicBool>,
 ) -> Result<String, String> {
-    let mut command = Command::new(qpdf);
+    let mut command = tokio_command(qpdf);
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
     let mut child = command
         .spawn()
         .map_err(|e| format!("Unable to start qpdf: {e}"))?;

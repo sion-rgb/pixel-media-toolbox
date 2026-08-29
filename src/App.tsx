@@ -65,17 +65,16 @@ function App() {
   }, []);
 
   useEffect(() => {
+    void detectTools().then(setToolStatus).catch(() => undefined);
     Promise.all([
       loadSettings().catch(() => defaultSettings),
-      detectTools().catch(() => undefined),
       getHistory().catch(() => []),
-    ]).then(([saved, tools, history]) => {
+    ]).then(([saved, history]) => {
       setSettings({
         ...defaultSettings,
         ...saved,
         language: normalizeLocale(saved.language),
       });
-      setToolStatus(tools);
       setRecentCount(history.length);
       setRecent(history);
       setSettingsReady(true);

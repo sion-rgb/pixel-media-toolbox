@@ -1,4 +1,5 @@
 use crate::paths::{ensure_output, managed_tool_path, tool_path};
+use crate::subprocess::{std_command, tokio_command};
 use crate::types::{
     DownloadEntry, DownloadFormat, DownloadInfo, DownloaderUpdateStatus, JobRequest, JobResult,
     ProgressPayload,
@@ -16,7 +17,6 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
-use tokio::process::Command;
 use url::Url;
 
 const RELEASE_API: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
@@ -28,11 +28,6 @@ fn downloader_path(app: &AppHandle, custom: &str) -> Result<PathBuf, String> {
 
 fn deno_path(app: &AppHandle) -> Result<PathBuf, String> {
     tool_path(app, "", "downloader/deno.exe")
-}
-
-fn hide_window(command: &mut Command) {
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
 }
 
 fn common_args(deno: &Path) -> Vec<String> {
@@ -236,9 +231,8 @@ pub async fn analyze_download(
         "200".into(),
         parsed.to_string(),
     ]);
-    let mut command = Command::new(executable);
+    let mut command = tokio_command(executable);
     command.args(&args).stdin(Stdio::null()).kill_on_drop(true);
-    hide_window(&mut command);
     let output = tokio::time::timeout(Duration::from_secs(90), command.output())
         .await
         .map_err(|_| "NETWORK ERROR: Analysis timed out after 90 seconds.".to_string())?
@@ -442,14 +436,13 @@ pub async fn process_download(
     }
     args.push(parsed.to_string());
 
-    let mut command = Command::new(yt_dlp);
+    let mut command = tokio_command(yt_dlp);
     command
         .args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(Stdio::null())
         .kill_on_drop(true);
-    hide_window(&mut command);
     let mut child = command
         .spawn()
         .map_err(|e| format!("Unable to start yt-dlp: {e}"))?;
@@ -613,7 +606,7 @@ async fn release_metadata() -> Result<(String, String, String), String> {
 }
 
 fn binary_version(path: &Path) -> String {
-    std::process::Command::new(path)
+    std_command(path)
         .arg("--version")
         .output()
         .ok()

@@ -1,15 +1,15 @@
+use crate::cache;
 use crate::hardware::{self, AnalysisDevice};
 use crate::media::inspect_media_sync;
 use crate::paths::tool_path;
+use crate::subprocess::std_command;
 use crate::types::{
     EnergyPoint, MontageAnalysisRequest, MontageAnalysisResult, MontageClip, MusicAnalysis,
 };
 use image::{DynamicImage, imageops::FilterType};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use tauri::{AppHandle, Manager};
 
 const ANALYSIS_VERSION: &str = "smart-media-v1";
@@ -53,20 +53,7 @@ fn media_kind(path: &Path) -> &'static str {
 }
 
 fn signature(path: &Path) -> Result<String, String> {
-    let meta = std::fs::metadata(path)
-        .map_err(|error| format!("Unable to inspect {}: {error}", path.display()))?;
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|value| value.as_secs())
-        .unwrap_or_default();
-    let mut hash = Sha256::new();
-    hash.update(ANALYSIS_VERSION.as_bytes());
-    hash.update(path.to_string_lossy().as_bytes());
-    hash.update(meta.len().to_le_bytes());
-    hash.update(modified.to_le_bytes());
-    Ok(hex::encode(hash.finalize()))
+    cache::file_signature(path, ANALYSIS_VERSION)
 }
 
 fn image_metrics(image: &DynamicImage) -> (f64, f64, u64) {
@@ -121,7 +108,7 @@ fn render_samples(
     if kind == "photo" {
         let output = cache_dir.join(format!("{key}-photo.jpg"));
         if !output.is_file() {
-            let status = Command::new(ffmpeg)
+            let status = std_command(ffmpeg)
                 .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
                 .arg(source)
                 .args([
@@ -151,7 +138,7 @@ fn render_samples(
     let first = cache_dir.join(format!("{key}-video-01.jpg"));
     if !first.is_file() {
         let run = |device: Option<&AnalysisDevice>| -> Result<std::process::ExitStatus, String> {
-            let mut command = Command::new(ffmpeg);
+            let mut command = std_command(ffmpeg);
             command.args(["-hide_banner", "-loglevel", "error", "-y"]);
             if let Some(device) = device {
                 command.args(hardware::analysis_input_args(device));
@@ -274,9 +261,19 @@ fn analyze_music_track(
     ffmpeg: &Path,
     ffprobe: &Path,
     path: &Path,
+    cache_dir: &Path,
 ) -> Result<MusicAnalysis, String> {
+    std::fs::create_dir_all(cache_dir)
+        .map_err(|error| format!("Unable to create montage cache: {error}"))?;
+    let key = cache::file_signature(path, "smart-music-v2")?;
+    let record_path = cache_dir.join(format!("{key}-music.json"));
+    if let Ok(bytes) = std::fs::read(&record_path)
+        && let Ok(cached) = serde_json::from_slice::<MusicAnalysis>(&bytes)
+    {
+        return Ok(cached);
+    }
     let duration = inspect_media_sync(ffprobe, path)?.duration;
-    let output = Command::new(ffmpeg)
+    let output = std_command(ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(path)
         .args(["-vn", "-ac", "1", "-ar", "200", "-f", "f32le", "-"])
@@ -363,16 +360,26 @@ fn analyze_music_track(
         .enumerate()
         .filter_map(|(index, time)| (index % 4 == 0).then_some(*time))
         .collect();
-    Ok(MusicAnalysis {
+    let analysis = MusicAnalysis {
         duration,
         bpm,
         beats,
         strong_beats,
         energy,
-    })
+    };
+    let _ = std::fs::write(
+        record_path,
+        serde_json::to_vec(&analysis).unwrap_or_default(),
+    );
+    Ok(analysis)
 }
 
-fn analyze_music(ffmpeg: &Path, ffprobe: &Path, paths: &[String]) -> Result<MusicAnalysis, String> {
+fn analyze_music(
+    ffmpeg: &Path,
+    ffprobe: &Path,
+    paths: &[String],
+    cache_dir: &Path,
+) -> Result<MusicAnalysis, String> {
     if paths.is_empty() {
         return Ok(MusicAnalysis {
             duration: 30.0,
@@ -396,7 +403,7 @@ fn analyze_music(ffmpeg: &Path, ffprobe: &Path, paths: &[String]) -> Result<Musi
     };
     let mut bpms = Vec::new();
     for path in paths {
-        let track = analyze_music_track(ffmpeg, ffprobe, Path::new(path))?;
+        let track = analyze_music_track(ffmpeg, ffprobe, Path::new(path), cache_dir)?;
         let offset = result.duration;
         bpms.push(track.bpm);
         result
@@ -609,7 +616,7 @@ fn recommended_analysis_concurrency() -> usize {
     let logical = std::thread::available_parallelism()
         .map(|value| value.get())
         .unwrap_or(2);
-    let free_gb = Command::new("powershell.exe")
+    let free_gb = std_command("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -648,7 +655,7 @@ pub async fn analyze_smart_montage(
         if request.media.is_empty() {
             return Err("Smart Montage needs photos or videos".into());
         }
-        let music = analyze_music(&ffmpeg, &ffprobe, &request.music)?;
+        let music = analyze_music(&ffmpeg, &ffprobe, &request.music, &cache_dir)?;
         let target = if request.target_duration <= 0.0 {
             music.duration
         } else if request.music.is_empty() {
@@ -829,7 +836,7 @@ mod tests {
         let video = temp.path().join("clip.mp4");
         let music_path = temp.path().join("music.wav");
         assert!(
-            Command::new(&ffmpeg)
+            std_command(&ffmpeg)
                 .args([
                     "-hide_banner",
                     "-loglevel",
@@ -848,7 +855,7 @@ mod tests {
                 .success()
         );
         assert!(
-            Command::new(&ffmpeg)
+            std_command(&ffmpeg)
                 .args([
                     "-hide_banner",
                     "-loglevel",
@@ -869,7 +876,7 @@ mod tests {
                 .success()
         );
         assert!(
-            Command::new(&ffmpeg)
+            std_command(&ffmpeg)
                 .args([
                     "-hide_banner",
                     "-loglevel",
@@ -894,7 +901,17 @@ mod tests {
         assert!(cached);
         let (video_record, _) =
             analyze_media(&ffmpeg, &ffprobe, &video, temp.path(), None).unwrap();
-        let music = analyze_music_track(&ffmpeg, &ffprobe, &music_path).unwrap();
+        let music = analyze_music_track(&ffmpeg, &ffprobe, &music_path, temp.path()).unwrap();
+        let cached_music =
+            analyze_music_track(&ffmpeg, &ffprobe, &music_path, temp.path()).unwrap();
+        assert_eq!(music.beats, cached_music.beats);
+        assert!(
+            temp.path()
+                .read_dir()
+                .unwrap()
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().ends_with("-music.json"))
+        );
         let timeline = build_timeline(
             &[
                 (photo.to_string_lossy().into_owned(), photo_record),

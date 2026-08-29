@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { chooseFolder, chooseFiles } from "../services/bridge";
-import type { AppSettings, ToolStatus } from "../types";
+import { useEffect, useState } from "react";
+import { chooseFolder, chooseFiles, clearAppCache, getCacheStatus } from "../services/bridge";
+import type { AppSettings, CacheStatus, ToolStatus } from "../types";
 import { localized, t } from "../i18n";
 import { PixieHelpButton } from "../components/PixieHelpButton";
 
@@ -38,6 +38,8 @@ export function SettingsPage({
   onRefreshHardware: () => Promise<void>;
 }) {
   const [refreshingHardware, setRefreshingHardware] = useState(false);
+  const [cache, setCache] = useState<CacheStatus>();
+  const [clearingCache, setClearingCache] = useState(false);
   const patch = (value: Partial<AppSettings>) =>
     onChange({ ...settings, ...value });
   const label = (key: string) => t(settings.language, key);
@@ -63,6 +65,17 @@ export function SettingsPage({
       await onRefreshHardware();
     } finally {
       setRefreshingHardware(false);
+    }
+  };
+  useEffect(() => {
+    void getCacheStatus().then(setCache).catch(() => undefined);
+  }, []);
+  const clearCache = async () => {
+    setClearingCache(true);
+    try {
+      setCache(await clearAppCache());
+    } finally {
+      setClearingCache(false);
     }
   };
   return (
@@ -357,6 +370,21 @@ export function SettingsPage({
               value={settings.advancedMode}
               onChange={(advancedMode) => patch({ advancedMode })}
             />
+          </div>
+          <div className="setting-row">
+            <label>
+              {localized(settings.language, "暫存快取", "TEMPORARY CACHE", "一時キャッシュ")}
+              <small>
+                {cache
+                  ? `${(cache.bytes / 1024 / 1024).toFixed(1)} MB · ${cache.files} FILES · ${cache.mediaEntries} MEDIA ENTRIES`
+                  : localized(settings.language, "計算中…", "CALCULATING…", "計算中…")}
+              </small>
+            </label>
+            <button className="field-button" disabled={clearingCache} onClick={() => void clearCache()}>
+              {clearingCache
+                ? localized(settings.language, "清理中…", "CLEARING…", "削除中…")
+                : localized(settings.language, "清除快取", "CLEAR CACHE", "キャッシュを削除")}
+            </button>
           </div>
           {settings.advancedMode && (
             <div className="advanced-paths">

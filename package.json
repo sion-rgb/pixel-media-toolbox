@@ -1,7 +1,7 @@
 {
   "name": "pixel-media-toolbox",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.4.4",
   "description": "Local-first multimedia utility suite with an 8-bit visual identity.",
   "type": "module",
   "scripts": {

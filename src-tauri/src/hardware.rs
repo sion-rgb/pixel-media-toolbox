@@ -1,23 +1,21 @@
+use crate::subprocess::std_command;
 use crate::types::{
     HardwareAssignment, HardwareCapability, HardwareCodecCapability, HardwareDevice,
     HardwareInterfaceStatus, HardwareSchedulerStatus,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const CODECS: [&str; 3] = ["h264", "hevc", "av1"];
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const HARDWARE_CACHE_SCHEMA: u32 = 3;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HardwareInventory {
     pub devices: Vec<HardwareDevice>,
     pub capabilities: Vec<HardwareCapability>,
@@ -37,7 +35,7 @@ pub struct AnalysisDevice {
     pub index: usize,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct WindowsVideoController {
     #[serde(default)]
@@ -49,6 +47,13 @@ struct WindowsVideoController {
     adapter_compatibility: String,
     #[serde(default)]
     driver_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistentInventory {
+    schema: u32,
+    identity: String,
+    inventory: HardwareInventory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,14 +122,13 @@ fn vendor_from(controller: &WindowsVideoController) -> Option<&'static str> {
 }
 
 fn physical_controllers() -> Vec<(WindowsVideoController, &'static str, usize)> {
-    let mut command = Command::new("powershell.exe");
+    let mut command = std_command("powershell.exe");
     command.args([
         "-NoProfile",
         "-NonInteractive",
         "-Command",
         "Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID,AdapterCompatibility,DriverVersion | ConvertTo-Json -Compress",
     ]);
-    hide_console(&mut command);
     let output = command.output();
     let Ok(output) = output else {
         return Vec::new();
@@ -154,9 +158,8 @@ fn physical_controllers() -> Vec<(WindowsVideoController, &'static str, usize)> 
 }
 
 fn ffmpeg_list(ffmpeg: &Path, flag: &str) -> String {
-    let mut command = Command::new(ffmpeg);
+    let mut command = std_command(ffmpeg);
     command.args(["-hide_banner", flag]);
-    hide_console(&mut command);
     command
         .output()
         .ok()
@@ -166,12 +169,6 @@ fn ffmpeg_list(ffmpeg: &Path, flag: &str) -> String {
             text
         })
         .unwrap_or_default()
-}
-
-fn hide_console(command: &mut Command) -> &mut Command {
-    #[cfg(windows)]
-    command.creation_flags(CREATE_NO_WINDOW);
-    command
 }
 
 fn encoder_for(vendor: &str, codec: &str) -> String {
@@ -234,8 +231,7 @@ fn physical_support(name: &str, vendor: &str, codec: &str, encode: bool) -> Phys
     }
 }
 
-fn run_quiet(command: &mut Command) -> bool {
-    hide_console(command);
+fn run_quiet(command: &mut std::process::Command) -> bool {
     command
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -260,7 +256,7 @@ fn build_decode_fixtures(ffmpeg: &Path) -> DecodeFixtureSet {
         ("av1", "libsvtav1", "mkv"),
     ] {
         let path = directory.join(format!("{codec}.{extension}"));
-        let mut command = Command::new(ffmpeg);
+        let mut command = std_command(ffmpeg);
         command.args([
             "-y",
             "-hide_banner",
@@ -301,7 +297,7 @@ fn probe_decoder(
     let Some(fixture) = fixture else {
         return (false, started.elapsed().as_millis());
     };
-    let mut command = Command::new(ffmpeg);
+    let mut command = std_command(ffmpeg);
     command.args(["-hide_banner", "-loglevel", "error", "-hwaccel", decoder]);
     command.args(["-hwaccel_device", &index.to_string(), "-i"]);
     command.arg(fixture);
@@ -310,7 +306,7 @@ fn probe_decoder(
 }
 
 fn probe_device_runtime(ffmpeg: &Path, vendor: &str, index: usize) -> bool {
-    let mut command = Command::new(ffmpeg);
+    let mut command = std_command(ffmpeg);
     command.args(["-hide_banner", "-loglevel", "error"]);
     match vendor {
         "NVIDIA" => {
@@ -350,7 +346,7 @@ fn probe_device_runtime(ffmpeg: &Path, vendor: &str, index: usize) -> bool {
 
 fn probe_encoder(ffmpeg: &Path, encoder: &str, vendor: &str, index: usize) -> (bool, u128) {
     let started = Instant::now();
-    let mut command = Command::new(ffmpeg);
+    let mut command = std_command(ffmpeg);
     command.args([
         "-hide_banner",
         "-loglevel",
@@ -404,7 +400,10 @@ fn cpu_capabilities(encoders: &str) -> Vec<HardwareCodecCapability> {
         .collect()
 }
 
-fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
+fn build_inventory_with_controllers(
+    ffmpeg: &Path,
+    controllers: Vec<(WindowsVideoController, &'static str, usize)>,
+) -> HardwareInventory {
     let encoders = ffmpeg_list(ffmpeg, "-encoders");
     let hwaccels = ffmpeg_list(ffmpeg, "-hwaccels");
     let decoder_names: Vec<String> = ["d3d11va", "dxva2", "qsv", "cuda"]
@@ -415,7 +414,7 @@ fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
     let decode_fixtures = build_decode_fixtures(ffmpeg);
     let mut devices = Vec::new();
     let mut capabilities = Vec::new();
-    for (controller, vendor, vendor_index) in physical_controllers() {
+    for (controller, vendor, vendor_index) in controllers {
         let selection_supported = vendor == "NVIDIA" || vendor_index == 0;
         let id = format!("{}-{}", vendor.to_ascii_lowercase(), vendor_index);
         let name = if controller.name.trim().is_empty() {
@@ -642,6 +641,58 @@ fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
     }
 }
 
+fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
+    build_inventory_with_controllers(ffmpeg, physical_controllers())
+}
+
+fn inventory_identity(
+    ffmpeg: &Path,
+    controllers: &[(WindowsVideoController, &'static str, usize)],
+) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(HARDWARE_CACHE_SCHEMA.to_le_bytes());
+    hash.update(crate::cache::file_signature(ffmpeg, "hardware-ffmpeg-v3").unwrap_or_default());
+    let version = std_command(ffmpeg)
+        .arg("-version")
+        .output()
+        .ok()
+        .map(|output| output.stdout)
+        .unwrap_or_default();
+    hash.update(
+        version
+            .split(|byte| *byte == b'\n')
+            .next()
+            .unwrap_or_default(),
+    );
+    for (controller, vendor, index) in controllers {
+        hash.update(vendor.as_bytes());
+        hash.update(index.to_le_bytes());
+        hash.update(controller.name.as_bytes());
+        hash.update(controller.pnp_device_id.as_bytes());
+        hash.update(controller.driver_version.as_bytes());
+    }
+    hex::encode(hash.finalize())
+}
+
+fn write_persistent(path: &Path, value: &PersistentInventory) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let temporary = path.with_extension("json.tmp");
+    if serde_json::to_vec(value)
+        .ok()
+        .and_then(|bytes| std::fs::write(&temporary, bytes).ok())
+        .is_some()
+    {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::rename(temporary, path);
+    }
+}
+
 pub fn clear_inventory(ffmpeg: &Path) {
     if let Some(cache) = INVENTORY_CACHE.get()
         && let Ok(mut cache) = cache.lock()
@@ -662,6 +713,53 @@ pub fn inventory(ffmpeg: &Path, refresh: bool) -> HardwareInventory {
     }
     let built = build_inventory(ffmpeg);
     if let Ok(mut cache) = cache.lock() {
+        cache.insert(ffmpeg.to_path_buf(), built.clone());
+    }
+    with_scheduler_state(built)
+}
+
+pub fn inventory_cached(ffmpeg: &Path, cache_path: &Path, refresh: bool) -> HardwareInventory {
+    if refresh {
+        clear_inventory(ffmpeg);
+    }
+    if !refresh
+        && let Some(cached) = INVENTORY_CACHE
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(ffmpeg).cloned())
+    {
+        return with_scheduler_state(cached);
+    }
+    let controllers = physical_controllers();
+    let identity = inventory_identity(ffmpeg, &controllers);
+    if !refresh
+        && let Ok(bytes) = std::fs::read(cache_path)
+        && let Ok(saved) = serde_json::from_slice::<PersistentInventory>(&bytes)
+        && saved.schema == HARDWARE_CACHE_SCHEMA
+        && saved.identity == identity
+    {
+        if let Ok(mut cache) = INVENTORY_CACHE
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+        {
+            cache.insert(ffmpeg.to_path_buf(), saved.inventory.clone());
+        }
+        return with_scheduler_state(saved.inventory);
+    }
+    let built = build_inventory_with_controllers(ffmpeg, controllers);
+    write_persistent(
+        cache_path,
+        &PersistentInventory {
+            schema: HARDWARE_CACHE_SCHEMA,
+            identity,
+            inventory: built.clone(),
+        },
+    );
+    if let Ok(mut cache) = INVENTORY_CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+    {
         cache.insert(ffmpeg.to_path_buf(), built.clone());
     }
     with_scheduler_state(built)

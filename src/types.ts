@@ -198,6 +198,12 @@ export interface MediaInfo {
   }[];
 }
 
+export interface CacheStatus {
+  bytes: number;
+  files: number;
+  mediaEntries: number;
+}
+
 export interface ToolStatus {
   ffmpeg?: string;
   ffprobe?: string;

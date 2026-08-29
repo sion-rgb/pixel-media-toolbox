@@ -1,4 +1,4 @@
-# Pixel Media Toolbox v1.4.1
+# Pixel Media Toolbox v1.4.4
 
 **Unified Media + Edit Studio Edition — fast, local and private creator utilities for Windows 11 x64.**
 
@@ -8,7 +8,7 @@ Pixel Media Toolbox now has two clear starting points:
 
 The interface supports 繁體中文, English and 日本語. Normal media, editing, PDF, OCR, subtitle and document work runs locally with bundled runtimes; no account or generative-AI service is required.
 
-v1.4.1 is the hardware-accuracy patch for the v1.4 Unified Media + Edit Studio release. It keeps the converter, editor, Text Track and PIXIE workflow while correcting device-level codec diagnostics and the NVENC runtime test.
+v1.4.4 is the internal performance and architecture optimization for the v1.4 Unified Media + Edit Studio release. It keeps Universal Converter, Edit Studio, Text Track, PIXIE and the Smart Multi-Hardware Scheduler while reducing repeated probing, decoding and background-process work. Bundled command-line engines run invisibly behind the GUI while progress and actionable diagnostics remain available inside the application.
 
 ![Pixel Media Toolbox v1.4 home with full-body PIXIE](docs/screenshots/v1.4.0/home.jpg)
 
@@ -66,8 +66,8 @@ On the verified release host, an NVIDIA GeForce RTX 2070 SUPER passed CUDA, H.26
 
 ## Install
 
-1. Download `Pixel-Media-Toolbox-Windows-Full-Offline-1.4.1.zip` from the v1.4.1 release.
-2. Verify it with `SHA256SUMS-v1.4.1.txt`.
+1. Download `Pixel-Media-Toolbox-Windows-Full-Offline-1.4.4.zip` from the v1.4.4 release.
+2. Verify it with `SHA256SUMS-v1.4.4.txt`.
 3. Extract the ZIP and run `Pixel Media Toolbox.exe`; keep the `resources` folder beside it.
 
 The portable Windows package is currently unsigned. Windows may show an unknown-publisher warning; obtain it only from this repository and verify the SHA-256 checksum.
@@ -94,16 +94,16 @@ pnpm install --frozen-lockfile
 pnpm test
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 pnpm tauri build --no-bundle
-./scripts/package-release.ps1 -Version 1.4.1
+./scripts/package-release.ps1 -Version 1.4.4
 ./scripts/v1.4-release-smoke-test.ps1 -PackageRoot C:\path\to\extracted-package
 ```
 
-The v1.4.1 patch passed 8 frontend tests, 36 Rust tests (plus one separately gated PDF fixture test), 18 core media operations, 42 compatibility fixtures, a production Tauri build, 12 extracted-package media checks, real packaged-app CUDA/NVDEC/NVENC re-testing and ZIP integrity verification. See `QA_REPORT_v1.4.1.md`.
+The v1.4.4 patch passed the frontend and Rust suites, cache invalidation and migration tests, centralized subprocess-policy audit, production Tauri build, extracted-package media checks and real packaged-app background-process verification. See `QA_REPORT_v1.4.4.md`.
 
 ## Privacy and limitations
 
 - Normal creator and document processing is local. No account, telemetry pipeline, mandatory runtime-pack download or generative-AI dependency is used.
-- v1.4.1 is built for Windows 11 x64; no macOS or Linux package is shipped.
+- v1.4.4 is built for Windows 11 x64; no macOS or Linux package is shipped.
 - The single Portable ZIP is unsigned.
 - Hardware acceleration depends on the installed driver and GPU codec support; AV1 encode requires compatible hardware.
 - Editable PPTX output remains best-effort for complex layouts, fonts, masks and tables.
