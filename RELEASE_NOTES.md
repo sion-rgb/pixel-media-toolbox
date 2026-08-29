@@ -1,6 +1,6 @@
 # Pixel Media Toolbox — Release Notes
 
-The current public release is **v1.4.0 — Unified Media & Edit Studio Edition**. See [RELEASE_NOTES_v1.4.0.md](RELEASE_NOTES_v1.4.0.md) for the full product-facing release page, final packaged-app screenshots, checksum, tested hardware status and known limitations.
+The current public release is **v1.4.1 — Unified Media & Edit Studio Edition**. See [RELEASE_NOTES_v1.4.1.md](RELEASE_NOTES_v1.4.1.md) for the product-facing patch release, final packaged-app screenshots, checksum, corrected physical-GPU diagnostics and known limitations.
 
 ## Historical v1.3.0 notes
 

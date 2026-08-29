@@ -266,7 +266,7 @@ export function SettingsPage({
             </button>
           </div>
         </section>
-        <section>
+        <section className="hardware-settings-section">
           <header>
             <span>⚡</span>
             <div>
@@ -323,19 +323,23 @@ export function SettingsPage({
             </header>
             <div className="hardware-device-list">
               {toolStatus?.hardwareDevices.map((device) => <article className={`hardware-device ${device.status}`} key={device.id}>
-                <header><div><strong>{device.name}</strong><small>{device.vendor} · {device.kind === "gpu" ? `GPU ${device.index}` : "SOFTWARE"}</small></div><span>{device.status.toUpperCase()}</span></header>
+                <header><div><strong>{device.name}</strong><small>{device.vendor} · {device.kind === "gpu" ? `GPU ${device.index}` : "SOFTWARE"}{device.driverVersion ? ` · DRIVER ${device.driverVersion}` : ""}</small></div><span>{device.status.toUpperCase()}</span></header>
                 <p><b>CURRENT ROLE</b><span>{device.currentRole.toUpperCase()}</span>{device.runningJobs > 0 && <em>{device.runningJobs} BUSY</em>}</p>
+                <div className="hardware-interfaces">
+                  {device.interfaces.map((item) => <span key={`${device.id}-${item.name}`} title={item.detail}><b>{item.name}</b><i className={item.runtimeStatus}>{item.runtimeStatus.toUpperCase()}</i></span>)}
+                </div>
                 <div className="hardware-codecs">
                   {device.capabilities.map((capability) => <div key={`${device.id}-${capability.codec}`}>
                     <b>{capability.codec === "hevc" ? "HEVC / H.265" : capability.codec.toUpperCase()}</b>
-                    <span>DECODE <i className={capability.decodeStatus}>{capability.decodeStatus.toUpperCase()}</i></span>
-                    <span>ENCODE <i className={capability.encodeStatus}>{capability.encodeStatus.toUpperCase()}</i></span>
-                    {capability.encoderAvailable && capability.encodeStatus === "failed" && <small>ENCODER FOUND · INITIALIZATION FAILED</small>}
+                    <span>DECODE <i className={capability.decodeStatus}>{capability.decodeHardwareSupport === "unsupported" ? "UNSUPPORTED BY GPU" : capability.decodeStatus.toUpperCase()}</i></span>
+                    <small className={capability.decodeStatus}>{capability.decodeDetail}</small>
+                    <span>ENCODE <i className={capability.encodeStatus}>{capability.encodeHardwareSupport === "unsupported" ? "UNSUPPORTED BY GPU" : capability.encodeStatus.toUpperCase()}</i></span>
+                    <small className={capability.encodeStatus}>{capability.encodeDetail}</small>
                   </div>)}
                 </div>
               </article>)}
             </div>
-            <small className="hardware-diagnostic-note">{localized(settings.language, "DETECTED 表示 Windows 看見裝置；READY 表示封裝內 FFmpeg 已成功初始化編碼器。失敗裝置仍會顯示，方便診斷。", "DETECTED means Windows sees the device; READY means bundled FFmpeg initialized its encoder successfully. Failed devices remain visible for diagnosis.", "DETECTED は Windows がデバイスを認識、READY は同梱 FFmpeg がエンコーダー初期化に成功した状態です。失敗したデバイスも診断用に表示します。")}</small>
+            <small className="hardware-diagnostic-note">{localized(settings.language, "診斷會分開顯示實體 GPU 能力、封裝內 FFmpeg 元件，以及真實 runtime 測試結果。READY 代表實際測試已通過；UNSUPPORTED BY GPU 不會被誤報為 driver 失敗。", "Diagnostics separate physical GPU capability, bundled FFmpeg components and real runtime results. READY means the execution probe passed; UNSUPPORTED BY GPU is not misreported as a driver failure.", "診断では物理 GPU の能力、同梱 FFmpeg コンポーネント、実際のランタイム結果を分けて表示します。READY は実行テスト成功、UNSUPPORTED BY GPU はドライバー障害とは区別されます。")}</small>
           </div>}
         </section>
         <section>

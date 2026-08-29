@@ -1,16 +1,21 @@
 use crate::types::{
     HardwareAssignment, HardwareCapability, HardwareCodecCapability, HardwareDevice,
-    HardwareSchedulerStatus,
+    HardwareInterfaceStatus, HardwareSchedulerStatus,
 };
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::fs;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const CODECS: [&str; 3] = ["h264", "hevc", "av1"];
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone)]
 pub struct HardwareInventory {
@@ -42,6 +47,39 @@ struct WindowsVideoController {
     pnp_device_id: String,
     #[serde(default)]
     adapter_compatibility: String,
+    #[serde(default)]
+    driver_version: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PhysicalSupport {
+    Supported,
+    Unsupported,
+    Unknown,
+}
+
+impl PhysicalSupport {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Supported => "supported",
+            Self::Unsupported => "unsupported",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+struct DecodeFixtureSet {
+    directory: PathBuf,
+    files: HashMap<&'static str, PathBuf>,
+}
+
+impl Drop for DecodeFixtureSet {
+    fn drop(&mut self) {
+        for path in self.files.values() {
+            let _ = fs::remove_file(path);
+        }
+        let _ = fs::remove_dir(&self.directory);
+    }
 }
 
 #[derive(Debug, Default)]
@@ -79,14 +117,15 @@ fn vendor_from(controller: &WindowsVideoController) -> Option<&'static str> {
 }
 
 fn physical_controllers() -> Vec<(WindowsVideoController, &'static str, usize)> {
-    let output = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID,AdapterCompatibility | ConvertTo-Json -Compress",
-        ])
-        .output();
+    let mut command = Command::new("powershell.exe");
+    command.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID,AdapterCompatibility,DriverVersion | ConvertTo-Json -Compress",
+    ]);
+    hide_console(&mut command);
+    let output = command.output();
     let Ok(output) = output else {
         return Vec::new();
     };
@@ -115,8 +154,10 @@ fn physical_controllers() -> Vec<(WindowsVideoController, &'static str, usize)> 
 }
 
 fn ffmpeg_list(ffmpeg: &Path, flag: &str) -> String {
-    Command::new(ffmpeg)
-        .args(["-hide_banner", flag])
+    let mut command = Command::new(ffmpeg);
+    command.args(["-hide_banner", flag]);
+    hide_console(&mut command);
+    command
         .output()
         .ok()
         .map(|output| {
@@ -125,6 +166,12 @@ fn ffmpeg_list(ffmpeg: &Path, flag: &str) -> String {
             text
         })
         .unwrap_or_default()
+}
+
+fn hide_console(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
 }
 
 fn encoder_for(vendor: &str, codec: &str) -> String {
@@ -153,6 +200,154 @@ fn decoder_for(vendor: &str) -> &'static str {
     }
 }
 
+fn nvidia_physical_support(name: &str, codec: &str, encode: bool) -> PhysicalSupport {
+    let name = name.to_ascii_uppercase();
+    let is_rtx_20 = name.contains("RTX 20");
+    let is_gtx_16 = name.contains("GTX 16");
+    let is_rtx_30 = name.contains("RTX 30");
+    let is_rtx_40 = name.contains("RTX 40");
+    let is_rtx_50 = name.contains("RTX 50");
+    if is_rtx_20 || is_gtx_16 {
+        return if codec == "av1" {
+            PhysicalSupport::Unsupported
+        } else {
+            PhysicalSupport::Supported
+        };
+    }
+    if is_rtx_30 {
+        return if codec == "av1" && encode {
+            PhysicalSupport::Unsupported
+        } else {
+            PhysicalSupport::Supported
+        };
+    }
+    if is_rtx_40 || is_rtx_50 {
+        return PhysicalSupport::Supported;
+    }
+    PhysicalSupport::Unknown
+}
+
+fn physical_support(name: &str, vendor: &str, codec: &str, encode: bool) -> PhysicalSupport {
+    match vendor {
+        "NVIDIA" => nvidia_physical_support(name, codec, encode),
+        _ => PhysicalSupport::Unknown,
+    }
+}
+
+fn run_quiet(command: &mut Command) -> bool {
+    hide_console(command);
+    command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn build_decode_fixtures(ffmpeg: &Path) -> DecodeFixtureSet {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or_default();
+    let directory = std::env::temp_dir().join(format!(
+        "pixel-media-toolbox-hardware-probe-{}-{nonce}",
+        std::process::id()
+    ));
+    let _ = fs::create_dir_all(&directory);
+    let mut files = HashMap::new();
+    for (codec, encoder, extension) in [
+        ("h264", "libx264", "mp4"),
+        ("hevc", "libx265", "mp4"),
+        ("av1", "libsvtav1", "mkv"),
+    ] {
+        let path = directory.join(format!("{codec}.{extension}"));
+        let mut command = Command::new(ffmpeg);
+        command.args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=640x360:r=30:d=0.2",
+            "-frames:v",
+            "3",
+            "-an",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            encoder,
+        ]);
+        if codec == "hevc" {
+            command.args(["-preset", "ultrafast"]);
+        } else if codec == "av1" {
+            command.args(["-preset", "11"]);
+        }
+        command.arg(&path);
+        if run_quiet(&mut command) {
+            files.insert(codec, path);
+        }
+    }
+    DecodeFixtureSet { directory, files }
+}
+
+fn probe_decoder(
+    ffmpeg: &Path,
+    decoder: &str,
+    index: usize,
+    fixture: Option<&PathBuf>,
+) -> (bool, u128) {
+    let started = Instant::now();
+    let Some(fixture) = fixture else {
+        return (false, started.elapsed().as_millis());
+    };
+    let mut command = Command::new(ffmpeg);
+    command.args(["-hide_banner", "-loglevel", "error", "-hwaccel", decoder]);
+    command.args(["-hwaccel_device", &index.to_string(), "-i"]);
+    command.arg(fixture);
+    command.args(["-an", "-f", "null", "-"]);
+    (run_quiet(&mut command), started.elapsed().as_millis())
+}
+
+fn probe_device_runtime(ffmpeg: &Path, vendor: &str, index: usize) -> bool {
+    let mut command = Command::new(ffmpeg);
+    command.args(["-hide_banner", "-loglevel", "error"]);
+    match vendor {
+        "NVIDIA" => {
+            command.args([
+                "-init_hw_device",
+                &format!("cuda=gpu:{index}"),
+                "-filter_hw_device",
+                "gpu",
+            ]);
+        }
+        "Intel" => {
+            command.args(["-init_hw_device", "qsv=gpu", "-filter_hw_device", "gpu"]);
+        }
+        "AMD" => {
+            command.args([
+                "-init_hw_device",
+                &format!("d3d11va=gpu:{index}"),
+                "-filter_hw_device",
+                "gpu",
+            ]);
+        }
+        _ => return false,
+    }
+    command.args([
+        "-f",
+        "lavfi",
+        "-i",
+        "color=s=320x240:d=0.1",
+        "-frames:v",
+        "1",
+        "-f",
+        "null",
+        "-",
+    ]);
+    run_quiet(&mut command)
+}
+
 fn probe_encoder(ffmpeg: &Path, encoder: &str, vendor: &str, index: usize) -> (bool, u128) {
     let started = Instant::now();
     let mut command = Command::new(ffmpeg);
@@ -163,7 +358,7 @@ fn probe_encoder(ffmpeg: &Path, encoder: &str, vendor: &str, index: usize) -> (b
         "-f",
         "lavfi",
         "-i",
-        "color=c=black:s=128x72:r=30:d=0.2",
+        "color=c=black:s=640x360:r=30:d=0.2",
         "-frames:v",
         "3",
         "-an",
@@ -175,12 +370,8 @@ fn probe_encoder(ffmpeg: &Path, encoder: &str, vendor: &str, index: usize) -> (b
     if vendor == "NVIDIA" {
         command.args(["-gpu", &index.to_string()]);
     }
-    let success = command
-        .args(["-f", "null", "-"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
+    command.args(["-f", "null", "-"]);
+    let success = run_quiet(&mut command);
     (success, started.elapsed().as_millis())
 }
 
@@ -193,10 +384,20 @@ fn cpu_capabilities(encoders: &str) -> Vec<HardwareCodecCapability> {
             HardwareCodecCapability {
                 codec: (*codec).into(),
                 decoder: "software".into(),
+                decode_hardware_support: "not-applicable".into(),
+                decode_component_available: true,
                 decode_status: "ready".into(),
+                decode_detail: "SOFTWARE DECODER · READY".into(),
                 encoder,
+                encode_hardware_support: "not-applicable".into(),
                 encoder_available: available,
                 encode_status: if available { "ready" } else { "unavailable" }.into(),
+                encode_detail: if available {
+                    "SOFTWARE ENCODER · READY"
+                } else {
+                    "SOFTWARE ENCODER NOT FOUND"
+                }
+                .into(),
                 probe_ms: None,
             }
         })
@@ -211,6 +412,7 @@ fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
         .filter(|name| hwaccels.lines().any(|line| line.trim() == *name))
         .map(str::to_string)
         .collect();
+    let decode_fixtures = build_decode_fixtures(ffmpeg);
     let mut devices = Vec::new();
     let mut capabilities = Vec::new();
     for (controller, vendor, vendor_index) in physical_controllers() {
@@ -224,16 +426,26 @@ fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
         let decoder = decoder_for(vendor);
         let decoder_available = decoder_names.iter().any(|item| item == decoder)
             || (decoder == "d3d11va" && decoder_names.iter().any(|item| item == "d3d11va"));
+        let device_runtime_ready = decoder_available
+            && selection_supported
+            && probe_device_runtime(ffmpeg, vendor, vendor_index);
         let mut codec_capabilities = Vec::new();
         for codec in CODECS {
             let encoder = encoder_for(vendor, codec);
             let encoder_available = encoders.contains(&encoder);
-            let (usable, probe_ms) = if encoder_available && selection_supported {
+            let encode_support = physical_support(&name, vendor, codec, true);
+            let decode_support = physical_support(&name, vendor, codec, false);
+            let (usable, probe_ms) = if encoder_available
+                && selection_supported
+                && encode_support != PhysicalSupport::Unsupported
+            {
                 probe_encoder(ffmpeg, &encoder, vendor, vendor_index)
             } else {
                 (false, 0)
             };
-            let encode_status = if usable {
+            let encode_status = if encode_support == PhysicalSupport::Unsupported {
+                "unavailable"
+            } else if usable {
                 "ready"
             } else if encoder_available && !selection_supported {
                 "available"
@@ -241,6 +453,67 @@ fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
                 "failed"
             } else {
                 "unavailable"
+            };
+            let encode_detail = if encode_support == PhysicalSupport::Unsupported {
+                if encoder_available {
+                    "UNSUPPORTED BY GPU · FFMPEG COMPONENT PRESENT"
+                } else {
+                    "UNSUPPORTED BY GPU"
+                }
+            } else if usable {
+                "SUPPORTED · READY"
+            } else if encoder_available && !selection_supported {
+                "FFMPEG COMPONENT PRESENT · DEVICE SELECTION UNAVAILABLE"
+            } else if encoder_available && encode_support == PhysicalSupport::Supported {
+                "SUPPORTED · INITIALIZATION FAILED · DRIVER / RUNTIME"
+            } else if encoder_available {
+                "FFMPEG COMPONENT PRESENT · RUNTIME PROBE FAILED"
+            } else {
+                "FFMPEG COMPONENT NOT FOUND"
+            };
+            let (decode_usable, decode_probe_ms) = if decoder_available
+                && device_runtime_ready
+                && selection_supported
+                && decode_support != PhysicalSupport::Unsupported
+            {
+                probe_decoder(
+                    ffmpeg,
+                    decoder,
+                    vendor_index,
+                    decode_fixtures.files.get(codec),
+                )
+            } else {
+                (false, 0)
+            };
+            let decode_status = if decode_support == PhysicalSupport::Unsupported {
+                "unavailable"
+            } else if decode_usable {
+                "ready"
+            } else if !decoder_available {
+                "unavailable"
+            } else if !selection_supported {
+                "available"
+            } else {
+                "failed"
+            };
+            let decode_detail = if decode_support == PhysicalSupport::Unsupported {
+                if decoder_available {
+                    "UNSUPPORTED BY GPU · FFMPEG COMPONENT PRESENT"
+                } else {
+                    "UNSUPPORTED BY GPU"
+                }
+            } else if decode_usable {
+                "SUPPORTED · READY · REAL DECODE PASSED"
+            } else if !decoder_available {
+                "FFMPEG HARDWARE DECODER NOT FOUND"
+            } else if !selection_supported {
+                "FFMPEG COMPONENT PRESENT · DEVICE SELECTION UNAVAILABLE"
+            } else if !device_runtime_ready {
+                "DEVICE RUNTIME INITIALIZATION FAILED"
+            } else if decode_support == PhysicalSupport::Supported {
+                "SUPPORTED · RUNTIME DECODE FAILED"
+            } else {
+                "FFMPEG COMPONENT PRESENT · RUNTIME DECODE FAILED"
             };
             let label = format!("{name} · {}", codec.to_ascii_uppercase());
             capabilities.push(HardwareCapability {
@@ -257,21 +530,74 @@ fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
             codec_capabilities.push(HardwareCodecCapability {
                 codec: codec.into(),
                 decoder: decoder.into(),
-                decode_status: if decoder_available {
-                    "available"
-                } else {
-                    "unavailable"
-                }
-                .into(),
+                decode_hardware_support: decode_support.as_str().into(),
+                decode_component_available: decoder_available,
+                decode_status: decode_status.into(),
+                decode_detail: decode_detail.into(),
                 encoder,
+                encode_hardware_support: encode_support.as_str().into(),
                 encoder_available,
                 encode_status: encode_status.into(),
-                probe_ms: (probe_ms > 0).then_some(probe_ms),
+                encode_detail: encode_detail.into(),
+                probe_ms: (probe_ms > 0)
+                    .then_some(probe_ms)
+                    .or_else(|| (decode_probe_ms > 0).then_some(decode_probe_ms)),
             });
         }
         let ready = codec_capabilities
             .iter()
             .any(|capability| capability.encode_status == "ready");
+        let interface_names: &[&str] = match vendor {
+            "NVIDIA" => &["CUDA", "NVDEC", "NVENC"],
+            "Intel" => &["QSV"],
+            "AMD" => &["AMF", "D3D11VA"],
+            _ => &[],
+        };
+        let interfaces = interface_names
+            .iter()
+            .map(|interface| {
+                let component_available = match *interface {
+                    "CUDA" | "NVDEC" => decoder_names.iter().any(|item| item == "cuda"),
+                    "NVENC" => encoders.contains("_nvenc"),
+                    "QSV" => {
+                        decoder_names.iter().any(|item| item == "qsv") || encoders.contains("_qsv")
+                    }
+                    "AMF" => encoders.contains("_amf"),
+                    "D3D11VA" => decoder_names.iter().any(|item| item == "d3d11va"),
+                    _ => false,
+                };
+                let runtime_ready = match *interface {
+                    "CUDA" => device_runtime_ready,
+                    "NVDEC" | "D3D11VA" => codec_capabilities
+                        .iter()
+                        .any(|capability| capability.decode_status == "ready"),
+                    "NVENC" | "QSV" | "AMF" => codec_capabilities
+                        .iter()
+                        .any(|capability| capability.encode_status == "ready"),
+                    _ => false,
+                };
+                HardwareInterfaceStatus {
+                    name: (*interface).into(),
+                    component_available,
+                    runtime_status: if runtime_ready {
+                        "ready"
+                    } else if component_available {
+                        "failed"
+                    } else {
+                        "unavailable"
+                    }
+                    .into(),
+                    detail: if runtime_ready {
+                        "RUNTIME PROBE PASSED"
+                    } else if component_available {
+                        "COMPONENT PRESENT · RUNTIME PROBE FAILED"
+                    } else {
+                        "COMPONENT NOT FOUND"
+                    }
+                    .into(),
+                }
+            })
+            .collect();
         devices.push(HardwareDevice {
             id,
             name,
@@ -283,6 +609,9 @@ fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
             current_role: "available".into(),
             running_jobs: 0,
             capacity: if vendor == "NVIDIA" { 2 } else { 1 },
+            driver_version: (!controller.driver_version.trim().is_empty())
+                .then(|| controller.driver_version.trim().to_string()),
+            interfaces,
             capabilities: codec_capabilities,
         });
     }
@@ -297,6 +626,13 @@ fn build_inventory(ffmpeg: &Path) -> HardwareInventory {
         current_role: "filters / audio / fallback".into(),
         running_jobs: 0,
         capacity: 1,
+        driver_version: None,
+        interfaces: vec![HardwareInterfaceStatus {
+            name: "SOFTWARE".into(),
+            component_available: true,
+            runtime_status: "ready".into(),
+            detail: "CPU FALLBACK READY".into(),
+        }],
         capabilities: cpu_capabilities(&encoders),
     });
     HardwareInventory {
@@ -529,10 +865,9 @@ pub fn analysis_devices(ffmpeg: &Path) -> Vec<AnalysisDevice> {
         .into_iter()
         .filter(|device| {
             device.kind == "gpu"
-                && device
-                    .capabilities
-                    .iter()
-                    .any(|capability| capability.decode_status == "available")
+                && device.capabilities.iter().any(|capability| {
+                    matches!(capability.decode_status.as_str(), "ready" | "available")
+                })
         })
         .map(|device| AnalysisDevice {
             id: device.id,
@@ -572,13 +907,20 @@ mod tests {
             current_role: "available".into(),
             running_jobs: 0,
             capacity: 1,
+            driver_version: None,
+            interfaces: Vec::new(),
             capabilities: vec![HardwareCodecCapability {
                 codec: "h264".into(),
                 decoder: "cuda".into(),
+                decode_hardware_support: "supported".into(),
+                decode_component_available: true,
                 decode_status: "available".into(),
+                decode_detail: "SUPPORTED · READY".into(),
                 encoder: "h264_nvenc".into(),
+                encode_hardware_support: "supported".into(),
                 encoder_available: true,
                 encode_status: "ready".into(),
+                encode_detail: "SUPPORTED · READY".into(),
                 probe_ms: Some(probe_ms),
             }],
         }
@@ -633,6 +975,7 @@ mod tests {
                 name: name.into(),
                 pnp_device_id: String::new(),
                 adapter_compatibility: String::new(),
+                driver_version: String::new(),
             };
             assert_eq!(vendor_from(&controller), Some(vendor));
             assert_eq!(encoder_for(vendor, "hevc"), encoder);
@@ -665,5 +1008,66 @@ mod tests {
                 )
             })
         }));
+        if let Some(rtx_2070) = inventory
+            .devices
+            .iter()
+            .find(|device| device.name.contains("RTX 2070"))
+        {
+            let h264 = rtx_2070
+                .capabilities
+                .iter()
+                .find(|capability| capability.codec == "h264")
+                .expect("RTX 2070 H.264 diagnostics");
+            let hevc = rtx_2070
+                .capabilities
+                .iter()
+                .find(|capability| capability.codec == "hevc")
+                .expect("RTX 2070 HEVC diagnostics");
+            let av1 = rtx_2070
+                .capabilities
+                .iter()
+                .find(|capability| capability.codec == "av1")
+                .expect("RTX 2070 AV1 diagnostics");
+            assert_eq!(h264.decode_status, "ready");
+            assert_eq!(h264.encode_status, "ready");
+            assert_eq!(hevc.decode_status, "ready");
+            assert_eq!(hevc.encode_status, "ready");
+            assert_eq!(av1.decode_hardware_support, "unsupported");
+            assert_eq!(av1.encode_hardware_support, "unsupported");
+            assert_eq!(av1.decode_status, "unavailable");
+            assert_eq!(av1.encode_status, "unavailable");
+        }
+    }
+
+    #[test]
+    fn nvidia_generation_support_does_not_confuse_ffmpeg_components_with_gpu_capability() {
+        assert_eq!(
+            nvidia_physical_support("NVIDIA GeForce RTX 2070 SUPER", "h264", true),
+            PhysicalSupport::Supported
+        );
+        assert_eq!(
+            nvidia_physical_support("NVIDIA GeForce RTX 2070 SUPER", "hevc", false),
+            PhysicalSupport::Supported
+        );
+        assert_eq!(
+            nvidia_physical_support("NVIDIA GeForce RTX 2070 SUPER", "av1", false),
+            PhysicalSupport::Unsupported
+        );
+        assert_eq!(
+            nvidia_physical_support("NVIDIA GeForce RTX 2070 SUPER", "av1", true),
+            PhysicalSupport::Unsupported
+        );
+        assert_eq!(
+            nvidia_physical_support("NVIDIA GeForce RTX 3080", "av1", false),
+            PhysicalSupport::Supported
+        );
+        assert_eq!(
+            nvidia_physical_support("NVIDIA GeForce RTX 3080", "av1", true),
+            PhysicalSupport::Unsupported
+        );
+        assert_eq!(
+            nvidia_physical_support("NVIDIA GeForce RTX 4080", "av1", true),
+            PhysicalSupport::Supported
+        );
     }
 }

@@ -1,5 +1,7 @@
 # Pixel Media Toolbox v1.4.0
 
+> **Post-release hardware correction:** v1.4.0 used a 128×72 NVENC test frame, which is below the encoder minimum on the release GPU and caused a false H.264/HEVC failure. It also treated FFmpeg's AV1 components as device capability. The v1.4.0 artifact and tag remain unchanged; use **v1.4.1** for corrected real-execution diagnostics.
+
 ## Unified Media & Edit Studio Edition
 
 v1.4.0 simplifies Pixel Media Toolbox around two questions: **What should this file become?** and **Do you want Auto Edit or a manual timeline?** It remains one complete Windows Full Offline product with local processing, bundled runtimes and no account requirement.
@@ -81,7 +83,7 @@ Diagnostics distinguish:
 - Encoder initialized successfully
 - Initialization failed
 
-The release machine physically exposed an NVIDIA GeForce RTX 2070 SUPER. Windows and FFmpeg detected it, but NVENC initialization failed in the test session; the final app accurately displays `DETECTED` and `ENCODER FOUND · INITIALIZATION FAILED` while keeping CPU H.264/HEVC/AV1 paths ready. Intel and AMD paths were exercised by automated scheduler tests, not claimed as physical-device tests.
+The release machine physically exposed an NVIDIA GeForce RTX 2070 SUPER. The v1.4.0 probe reported H.264/HEVC NVENC initialization failures; post-release investigation proved those were false negatives caused by the undersized probe frame. RTX 2070 SUPER also lacks AV1 hardware decode/encode. v1.4.1 corrects both classifications and adds real decode probes. Intel and AMD paths were exercised by automated scheduler tests, not claimed as physical-device tests.
 
 ![Actual hardware diagnostics from the packaged release](https://raw.githubusercontent.com/sion-rgb/pixel-media-toolbox/v1.4.0/docs/screenshots/v1.4.0/hardware-diagnostics.jpg)
 

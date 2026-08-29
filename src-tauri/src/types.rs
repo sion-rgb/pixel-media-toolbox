@@ -115,11 +115,25 @@ pub struct HardwareCapability {
 pub struct HardwareCodecCapability {
     pub codec: String,
     pub decoder: String,
+    pub decode_hardware_support: String,
+    pub decode_component_available: bool,
     pub decode_status: String,
+    pub decode_detail: String,
     pub encoder: String,
+    pub encode_hardware_support: String,
     pub encoder_available: bool,
     pub encode_status: String,
+    pub encode_detail: String,
     pub probe_ms: Option<u128>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareInterfaceStatus {
+    pub name: String,
+    pub component_available: bool,
+    pub runtime_status: String,
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,6 +149,8 @@ pub struct HardwareDevice {
     pub current_role: String,
     pub running_jobs: usize,
     pub capacity: usize,
+    pub driver_version: Option<String>,
+    pub interfaces: Vec<HardwareInterfaceStatus>,
     pub capabilities: Vec<HardwareCodecCapability>,
 }
 

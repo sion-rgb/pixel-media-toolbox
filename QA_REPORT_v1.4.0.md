@@ -1,5 +1,7 @@
 # Pixel Media Toolbox v1.4.0 QA Report
 
+> **Correction recorded after publication:** the v1.4.0 NVENC probe used a 128×72 input and produced false H.264/HEVC initialization failures. AV1 component presence was also not equivalent to RTX 2070 SUPER hardware support. The immutable v1.4.0 artifact is superseded by v1.4.1 for hardware diagnostics.
+
 Date: 2026-08-29
 Platform: Windows 11 x64
 
@@ -59,7 +61,7 @@ The extracted-package suite verified:
 
 ## Hardware diagnostics
 
-The release host physically exposed **NVIDIA GeForce RTX 2070 SUPER**. v1.4.0 correctly reported:
+The release host physically exposed **NVIDIA GeForce RTX 2070 SUPER**. v1.4.0 reported the following results, later corrected in v1.4.1:
 
 - Physical device: NVIDIA GPU 0 detected
 - H.264 / HEVC / AV1 decoder availability: available

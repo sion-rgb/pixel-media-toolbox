@@ -228,11 +228,22 @@ export interface HardwareCapability {
 export interface HardwareCodecCapability {
   codec: string;
   decoder: string;
+  decodeHardwareSupport: "supported" | "unsupported" | "unknown" | "not-applicable";
+  decodeComponentAvailable: boolean;
   decodeStatus: "ready" | "available" | "failed" | "unavailable";
+  decodeDetail: string;
   encoder: string;
+  encodeHardwareSupport: "supported" | "unsupported" | "unknown" | "not-applicable";
   encoderAvailable: boolean;
   encodeStatus: "ready" | "available" | "failed" | "unavailable";
+  encodeDetail: string;
   probeMs?: number;
+}
+export interface HardwareInterfaceStatus {
+  name: string;
+  componentAvailable: boolean;
+  runtimeStatus: "ready" | "available" | "failed" | "unavailable";
+  detail: string;
 }
 export interface HardwareDevice {
   id: string;
@@ -245,6 +256,8 @@ export interface HardwareDevice {
   currentRole: string;
   runningJobs: number;
   capacity: number;
+  driverVersion?: string;
+  interfaces: HardwareInterfaceStatus[];
   capabilities: HardwareCodecCapability[];
 }
 export interface HardwareAssignment {

@@ -3160,6 +3160,9 @@ textarea {
 .settings-sections {
   grid-template-columns: repeat(auto-fit, minmax(25rem, 1fr));
 }
+.settings-sections .hardware-settings-section {
+  grid-column: 1 / -1;
+}
 .setting-row {
   min-height: 4.2rem;
 }
@@ -4138,6 +4141,11 @@ textarea {
 .hardware-device p { margin: 0; display: flex; align-items: center; gap: .55rem; font-size: .74rem; }
 .hardware-device p b { color: var(--muted); font-size: .62rem; }
 .hardware-device p em { margin-left: auto; color: var(--accent); font-style: normal; }
+.hardware-interfaces { display: flex; flex-wrap: wrap; gap: .35rem; }
+.hardware-interfaces span { display: flex; align-items: center; gap: .35rem; border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); padding: .3rem .45rem; font-family: system-ui, "Microsoft JhengHei", "Yu Gothic UI", sans-serif; font-size: .56rem; }
+.hardware-interfaces i { font-style: normal; color: var(--muted); }
+.hardware-interfaces i.ready { color: var(--accent); }
+.hardware-interfaces i.failed { color: #ff7777; }
 .hardware-codecs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
 .hardware-codecs > div { border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); padding: .55rem; display: grid; gap: .35rem; min-width: 0; }
 .hardware-codecs b { font-size: .64rem; line-height: 1.3; }
@@ -4146,7 +4154,10 @@ textarea {
 .hardware-codecs i.ready { color: var(--accent); }
 .hardware-codecs i.failed { color: #ff7777; }
 .hardware-codecs i.available { color: #8bc6ff; }
-.hardware-codecs small { color: #ff7777; font-size: .52rem; line-height: 1.35; }
+.hardware-codecs small { color: var(--muted); font-size: .5rem; line-height: 1.4; min-height: 1.4em; overflow-wrap: anywhere; }
+.hardware-codecs small.ready { color: color-mix(in srgb, var(--accent) 78%, white); }
+.hardware-codecs small.failed { color: #ff7777; }
+.hardware-codecs small.unavailable { color: #f1c66a; }
 @media (max-width: 900px) { .hardware-codecs { grid-template-columns: 1fr; } }
 
 /* v1.4 · Unified Converter + Edit Studio */

@@ -1,6 +1,6 @@
 [package]
 name = "pixel-media-toolbox"
-version = "1.4.0"
+version = "1.4.1"
 description = "Fast, local and private multimedia utility suite"
 authors = ["Pixel Media Toolbox contributors"]
 edition = "2024"

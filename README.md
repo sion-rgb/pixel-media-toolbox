@@ -1,4 +1,4 @@
-# Pixel Media Toolbox v1.4.0
+# Pixel Media Toolbox v1.4.1
 
 **Unified Media + Edit Studio Edition — fast, local and private creator utilities for Windows 11 x64.**
 
@@ -8,7 +8,9 @@ Pixel Media Toolbox now has two clear starting points:
 
 The interface supports 繁體中文, English and 日本語. Normal media, editing, PDF, OCR, subtitle and document work runs locally with bundled runtimes; no account or generative-AI service is required.
 
-![Pixel Media Toolbox v1.4.0 home with full-body PIXIE](docs/screenshots/v1.4.0/home.jpg)
+v1.4.1 is the hardware-accuracy patch for the v1.4 Unified Media + Edit Studio release. It keeps the converter, editor, Text Track and PIXIE workflow while correcting device-level codec diagnostics and the NVENC runtime test.
+
+![Pixel Media Toolbox v1.4 home with full-body PIXIE](docs/screenshots/v1.4.0/home.jpg)
 
 ## Universal Converter
 
@@ -46,9 +48,11 @@ PIXIE explains exact tools, unfamiliar options, conversion choices, project reco
 
 `AUTO — USE ALL AVAILABLE HARDWARE` detects physical NVIDIA, Intel and AMD devices where Windows and FFmpeg expose them, tracks codec capabilities and scheduler load, and assigns appropriate roles across decoding, sampled analysis, independent queued jobs and final encoding. One final stream still uses one consistent encoder; the app does not split one output across vendors by default.
 
-Diagnostics distinguish device detection, encoder availability and successful runtime initialization. A failed hardware path remains visible and can fall back to another compatible device or CPU.
+Diagnostics now distinguish four separate facts: physical GPU capability, the FFmpeg component, driver/runtime initialization and the real execution result. **RE-TEST HARDWARE** performs real H.264, HEVC and AV1 decode probes plus encoder initialization without opening console windows.
 
-![Actual packaged hardware diagnostics and Smart Multi-Hardware Scheduler](docs/screenshots/v1.4.0/hardware-diagnostics.jpg)
+On the verified release host, an NVIDIA GeForce RTX 2070 SUPER passed CUDA, H.264/HEVC NVDEC and H.264/HEVC NVENC execution. Its Turing hardware does not support AV1 decode or encode, so AV1 is shown as `UNSUPPORTED BY GPU` even though the bundled FFmpeg exposes AV1 components. Intel QSV and AMD AMF remain supported paths where compatible physical devices and drivers are present; they were not physically tested on this host.
+
+![Actual v1.4.1 packaged hardware diagnostics and Smart Multi-Hardware Scheduler](docs/screenshots/v1.4.1/hardware-diagnostics.jpg)
 
 ## Existing toolbox
 
@@ -62,8 +66,8 @@ Diagnostics distinguish device detection, encoder availability and successful ru
 
 ## Install
 
-1. Download `Pixel-Media-Toolbox-Windows-Full-Offline-1.4.0.zip` from the v1.4.0 release.
-2. Verify it with `SHA256SUMS-v1.4.0.txt`.
+1. Download `Pixel-Media-Toolbox-Windows-Full-Offline-1.4.1.zip` from the v1.4.1 release.
+2. Verify it with `SHA256SUMS-v1.4.1.txt`.
 3. Extract the ZIP and run `Pixel Media Toolbox.exe`; keep the `resources` folder beside it.
 
 The portable Windows package is currently unsigned. Windows may show an unknown-publisher warning; obtain it only from this repository and verify the SHA-256 checksum.
@@ -90,16 +94,16 @@ pnpm install --frozen-lockfile
 pnpm test
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 pnpm tauri build --no-bundle
-./scripts/package-release.ps1 -Version 1.4.0
+./scripts/package-release.ps1 -Version 1.4.1
 ./scripts/v1.4-release-smoke-test.ps1 -PackageRoot C:\path\to\extracted-package
 ```
 
-The v1.4.0 release passed 8 frontend tests, 35 Rust tests, 18 core media operations, 42 compatibility fixtures and 13 extracted-package runtime checks including HEVC→H.264, Smart Remux, video→MP3/image, FLAC→MP3, PNG→WebP and HEIC→JPG. See `QA_REPORT_v1.4.0.md`.
+The v1.4.1 patch passed 8 frontend tests, 36 Rust tests (plus one separately gated PDF fixture test), 18 core media operations, 42 compatibility fixtures, a production Tauri build, 12 extracted-package media checks, real packaged-app CUDA/NVDEC/NVENC re-testing and ZIP integrity verification. See `QA_REPORT_v1.4.1.md`.
 
 ## Privacy and limitations
 
 - Normal creator and document processing is local. No account, telemetry pipeline, mandatory runtime-pack download or generative-AI dependency is used.
-- v1.4.0 is built for Windows 11 x64; no macOS or Linux package is shipped.
+- v1.4.1 is built for Windows 11 x64; no macOS or Linux package is shipped.
 - The single Portable ZIP is unsigned.
 - Hardware acceleration depends on the installed driver and GPU codec support; AV1 encode requires compatible hardware.
 - Editable PPTX output remains best-effort for complex layouts, fonts, masks and tables.
