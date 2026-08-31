@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 const PROJECT_FORMAT: &str = "pixel-media-toolbox-edit-project";
-const CURRENT_PROJECT_VERSION: u64 = 1;
+const CURRENT_PROJECT_VERSION: u64 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +121,11 @@ fn migrate_project(mut project: Value) -> Result<Value, String> {
                 project["version"] = Value::from(1);
                 version = 1;
             }
+            1 => {
+                migrate_v1_to_v2(&mut project);
+                project["version"] = Value::from(2);
+                version = 2;
+            }
             _ => {
                 return Err(format!(
                     "No migration is available for project version {version}"
@@ -131,9 +136,127 @@ fn migrate_project(mut project: Value) -> Result<Value, String> {
     Ok(project)
 }
 
+fn migrate_v1_to_v2(project: &mut Value) {
+    if let Some(clips) = project.get_mut("visualTrack").and_then(Value::as_array_mut) {
+        let mut cursor = 0.0_f64;
+        for (index, clip) in clips.iter_mut().enumerate() {
+            let duration = clip
+                .get("duration")
+                .and_then(Value::as_f64)
+                .unwrap_or(3.0)
+                .max(0.3);
+            let source_start = clip
+                .get("sourceIn")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+                .max(0.0);
+            let source_media_duration = clip
+                .get("sourceDuration")
+                .and_then(Value::as_f64)
+                .or_else(|| clip.get("sourceOut").and_then(Value::as_f64))
+                .unwrap_or(duration)
+                .max(duration);
+            if index > 0 {
+                let transition = clip
+                    .get("transition")
+                    .and_then(Value::as_str)
+                    .unwrap_or("cut");
+                let explicit = clip
+                    .get("transitionDuration")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0);
+                let automatic: f64 = match transition {
+                    "cut" => 0.0,
+                    "dissolve" | "crossfade" => 0.45,
+                    _ => 0.35,
+                };
+                let overlap =
+                    (if explicit > 0.0 { explicit } else { automatic }).min(duration / 3.0);
+                cursor = (cursor - overlap).max(0.0);
+            }
+            clip["timelineStart"] = Value::from(cursor);
+            clip["timelineDuration"] = Value::from(duration);
+            clip["sourceStart"] = Value::from(source_start);
+            clip["sourceMediaDuration"] = Value::from(source_media_duration);
+            cursor += duration;
+        }
+    }
+    let volume = project
+        .get("musicVolume")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.72);
+    let source_start = project
+        .get("musicTrimStart")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let fade_in = project
+        .get("musicFadeIn")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.4);
+    let fade_out = project
+        .get("musicFadeOut")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0);
+    let visual_duration = project
+        .get("visualTrack")
+        .and_then(Value::as_array)
+        .and_then(|clips| clips.last())
+        .and_then(|clip| {
+            Some(clip.get("timelineStart")?.as_f64()? + clip.get("timelineDuration")?.as_f64()?)
+        })
+        .unwrap_or(0.0);
+    let old_music = project
+        .get_mut("musicTrack")
+        .and_then(Value::as_array_mut)
+        .map(std::mem::take)
+        .unwrap_or_default();
+    let music: Vec<Value> = old_music
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            item.as_str().map(|source| {
+                serde_json::json!({
+                    "id": format!("migrated-music-{index}"),
+                    "source": source,
+                    "timelineStart": 0.0,
+                    "timelineDuration": visual_duration,
+                    "sourceStart": source_start,
+                    "sourceDuration": visual_duration,
+                    "volume": volume,
+                    "fadeIn": fade_in,
+                    "fadeOut": fade_out
+                })
+            })
+        })
+        .collect();
+    project["musicTrack"] = Value::Array(music);
+    if let Some(object) = project.as_object_mut() {
+        object.remove("musicVolume");
+        object.remove("musicTrimStart");
+        object.remove("musicFadeIn");
+        object.remove("musicFadeOut");
+    }
+}
+
+fn project_data_only(mut project: Value) -> Value {
+    if let Some(object) = project.as_object_mut() {
+        object.remove("autoEditState");
+    }
+    if let Some(clips) = project.get_mut("visualTrack").and_then(Value::as_array_mut) {
+        for clip in clips {
+            if let Some(object) = clip.as_object_mut() {
+                object.remove("thumbnailPath");
+                object.remove("score");
+                object.remove("reason");
+            }
+        }
+    }
+    project
+}
+
 #[tauri::command]
 pub fn save_edit_project(app: AppHandle, path: String, project: Value) -> Result<String, String> {
-    let project = migrate_project(project)?;
+    let project = project_data_only(migrate_project(project)?);
     let path = normalize_project_path(&path);
     atomic_write(&path, &project)?;
     remember(&app, &path, &project)?;
@@ -153,7 +276,7 @@ pub fn load_edit_project(app: AppHandle, path: String) -> Result<Value, String> 
 
 #[tauri::command]
 pub fn autosave_edit_project(app: AppHandle, project: Value) -> Result<String, String> {
-    let project = migrate_project(project)?;
+    let project = project_data_only(migrate_project(project)?);
     let path = autosave_path(&app)?;
     atomic_write(&path, &project)?;
     Ok(path.to_string_lossy().into_owned())
@@ -225,7 +348,7 @@ mod tests {
             "name": "Legacy"
         }))
         .unwrap();
-        assert_eq!(project["version"], 1);
+        assert_eq!(project["version"], 2);
         assert!(
             migrate_project(serde_json::json!({
                 "format": PROJECT_FORMAT,
@@ -233,5 +356,37 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[test]
+    fn v1_music_and_timeline_are_migrated_without_derived_cache() {
+        let project = migrate_project(serde_json::json!({
+            "format": PROJECT_FORMAT,
+            "version": 1,
+            "visualTrack": [{"duration": 4.0, "sourceIn": 2.0, "sourceOut": 6.0, "sourceDuration": 20.0}],
+            "musicTrack": ["music.mp3"],
+            "musicVolume": 0.5,
+            "musicTrimStart": 1.0,
+            "musicFadeIn": 0.2,
+            "musicFadeOut": 0.8
+        })).unwrap();
+        assert_eq!(project["version"], 2);
+        assert_eq!(project["visualTrack"][0]["timelineStart"], 0.0);
+        assert_eq!(project["visualTrack"][0]["sourceStart"], 2.0);
+        assert_eq!(project["musicTrack"][0]["source"], "music.mp3");
+        assert_eq!(project["musicTrack"][0]["volume"], 0.5);
+    }
+
+    #[test]
+    fn saved_project_excludes_regeneratable_analysis() {
+        let project = project_data_only(serde_json::json!({
+            "format": PROJECT_FORMAT,
+            "version": 2,
+            "autoEditState": {"beats": [1, 2]},
+            "visualTrack": [{"thumbnailPath": "cache.jpg", "score": 1, "reason": "derived", "suggestedIns": [2]}]
+        }));
+        assert!(project.get("autoEditState").is_none());
+        assert!(project["visualTrack"][0].get("thumbnailPath").is_none());
+        assert_eq!(project["visualTrack"][0]["suggestedIns"][0], 2);
     }
 }

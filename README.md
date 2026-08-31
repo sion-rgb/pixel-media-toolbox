@@ -1,4 +1,4 @@
-# Pixel Media Toolbox v1.4.4
+# Pixel Media Toolbox v1.5.0
 
 **Unified Media + Edit Studio Edition — fast, local and private creator utilities for Windows 11 x64.**
 
@@ -8,7 +8,7 @@ Pixel Media Toolbox now has two clear starting points:
 
 The interface supports 繁體中文, English and 日本語. Normal media, editing, PDF, OCR, subtitle and document work runs locally with bundled runtimes; no account or generative-AI service is required.
 
-v1.4.4 is the internal performance and architecture optimization for the v1.4 Unified Media + Edit Studio release. It keeps Universal Converter, Edit Studio, Text Track, PIXIE and the Smart Multi-Hardware Scheduler while reducing repeated probing, decoding and background-process work. Bundled command-line engines run invisibly behind the GUI while progress and actionable diagnostics remain available inside the application.
+v1.5.0 is the Edit Studio reliability and smart-editing rewrite. It preserves the mature converter, document, OCR, subtitle, downloader, workflow, hardware and cache systems while making Auto Edit, preview, audio, timeline state and project recovery agree on one composition model.
 
 ![Pixel Media Toolbox v1.4 home with full-body PIXIE](docs/screenshots/v1.4.0/home.jpg)
 
@@ -24,9 +24,11 @@ Compatible streams use Smart Remux for fast, lossless container changes. Incompa
 
 ## Edit Studio
 
-Auto Edit and Manual Project now open the same lightweight editing workspace. Projects have a media bin plus visual, text and music tracks; they support save/open, recent projects, autosave recovery, missing-media relink and bounded undo/redo.
+Auto Edit and Manual Project now have intentionally separate starts. Auto Edit requires real local music, analyzes media and music, then builds an editable first cut. Manual Project opens a media bin and empty timeline so importing never silently edits for you. Both finish in the same lightweight workspace with save/open, recent projects, autosave recovery, missing-media relink and bounded undo/redo.
 
-The visual track supports reorder, trim, split, replace, delete, speed, volume, mute/fades, transitions, photo duration, fit/fill/crop and motion. Auto Edit still provides beat-synced drafts, Try Another Moment, locking and REMIX while preserving locked clips.
+Project schema v2 uses explicit timeline and source ranges for Visual clips plus real MusicClip timing, trim, volume and fades. Preview and export share the same composition calculations for timing, speed, source audio, music envelopes, ducking and output duration. Continuous trim, volume, crop and text gestures are single Undo transactions. This reliability release exposes frame-accurate CUT in Edit Studio; older project transitions remain loadable/exportable but use the simplified cut preview fallback.
+
+Highlight Analysis 2.0 scans the complete source with bounded adaptive coarse sampling, refines only promising regions, and scores actual highlight ranges using sharpness, exposure, motion, scene change and uniqueness. Music Analysis 2.0 keeps processing offline while identifying beat positions, stronger beats, energy regions, changes, approximate sections and an ending region. The planner combines those signals with source diversity; REMIX preserves every setting on locked clips.
 
 ![Edit Studio with visual trim handles, preview, media bin and tracks](docs/screenshots/v1.4.0/edit-studio-visual-trim.jpg)
 
@@ -66,8 +68,8 @@ On the verified release host, an NVIDIA GeForce RTX 2070 SUPER passed CUDA, H.26
 
 ## Install
 
-1. Download `Pixel-Media-Toolbox-Windows-Full-Offline-1.4.4.zip` from the v1.4.4 release.
-2. Verify it with `SHA256SUMS-v1.4.4.txt`.
+1. Download `Pixel-Media-Toolbox-Windows-Full-Offline-1.5.0.zip` from the v1.5.0 release.
+2. Verify it with `SHA256SUMS-v1.5.0.txt`.
 3. Extract the ZIP and run `Pixel Media Toolbox.exe`; keep the `resources` folder beside it.
 
 The portable Windows package is currently unsigned. Windows may show an unknown-publisher warning; obtain it only from this repository and verify the SHA-256 checksum.
@@ -94,16 +96,16 @@ pnpm install --frozen-lockfile
 pnpm test
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 pnpm tauri build --no-bundle
-./scripts/package-release.ps1 -Version 1.4.4
+./scripts/package-release.ps1 -Version 1.5.0
 ./scripts/v1.4-release-smoke-test.ps1 -PackageRoot C:\path\to\extracted-package
 ```
 
-The v1.4.4 patch passed the frontend and Rust suites, cache invalidation and migration tests, centralized subprocess-policy audit, production Tauri build, extracted-package media checks and real packaged-app background-process verification. See `QA_REPORT_v1.4.4.md`.
+The v1.5.0 release is verified with frontend composition tests, Rust media/project tests, real generated H.264/HEVC/photo/music fixtures, a production Tauri build and extracted-package runtime checks. See `QA_REPORT_v1.5.0.md` for the exact tested versus hardware-dependent scope.
 
 ## Privacy and limitations
 
 - Normal creator and document processing is local. No account, telemetry pipeline, mandatory runtime-pack download or generative-AI dependency is used.
-- v1.4.4 is built for Windows 11 x64; no macOS or Linux package is shipped.
+- v1.5.0 is built for Windows 11 x64; no macOS or Linux package is shipped.
 - The single Portable ZIP is unsigned.
 - Hardware acceleration depends on the installed driver and GPU codec support; AV1 encode requires compatible hardware.
 - Editable PPTX output remains best-effort for complex layouts, fonts, masks and tables.

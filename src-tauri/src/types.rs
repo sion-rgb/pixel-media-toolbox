@@ -194,6 +194,14 @@ pub struct MontageClip {
     pub source_out: f64,
     #[serde(default)]
     pub source_duration: f64,
+    #[serde(default)]
+    pub timeline_start: f64,
+    #[serde(default)]
+    pub timeline_duration: f64,
+    #[serde(default)]
+    pub source_start: f64,
+    #[serde(default)]
+    pub source_media_duration: f64,
     #[serde(default = "default_montage_speed")]
     pub speed: f64,
     #[serde(default)]
@@ -274,6 +282,23 @@ pub struct MusicAnalysis {
     pub beats: Vec<f64>,
     pub strong_beats: Vec<f64>,
     pub energy: Vec<EnergyPoint>,
+    #[serde(default)]
+    pub quiet_sections: Vec<TimeRange>,
+    #[serde(default)]
+    pub high_energy_regions: Vec<TimeRange>,
+    #[serde(default)]
+    pub energy_changes: Vec<f64>,
+    #[serde(default)]
+    pub sections: Vec<f64>,
+    #[serde(default)]
+    pub ending_start: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeRange {
+    pub start: f64,
+    pub end: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

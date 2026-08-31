@@ -5,26 +5,64 @@ use crate::paths::tool_path;
 use crate::subprocess::std_command;
 use crate::types::{
     EnergyPoint, MontageAnalysisRequest, MontageAnalysisResult, MontageClip, MusicAnalysis,
+    TimeRange,
 };
 use image::{DynamicImage, imageops::FilterType};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Manager};
 
-const ANALYSIS_VERSION: &str = "smart-media-v1";
+const ANALYSIS_VERSION: &str = "smart-media-v2";
 const IMAGE_EXTENSIONS: &[&str] = &[
     "jpg", "jpeg", "png", "webp", "avif", "tif", "tiff", "bmp", "gif", "heic", "heif", "hif",
 ];
+static ANALYSIS_FLIGHTS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+struct AnalysisFlightGuard(String);
+impl Drop for AnalysisFlightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut flights) = ANALYSIS_FLIGHTS.get_or_init(Default::default).lock() {
+            flights.remove(&self.0);
+        }
+    }
+}
+
+fn acquire_analysis_flight(
+    key: &str,
+    record_path: &Path,
+) -> Result<Option<AnalysisFlightGuard>, String> {
+    for _ in 0..600 {
+        let mut flights = ANALYSIS_FLIGHTS
+            .get_or_init(Default::default)
+            .lock()
+            .map_err(|_| "Analysis scheduler is unavailable")?;
+        if !flights.contains(key) {
+            flights.insert(key.to_string());
+            return Ok(Some(AnalysisFlightGuard(key.to_string())));
+        }
+        drop(flights);
+        if record_path.is_file() {
+            return Ok(None);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("Timed out waiting for duplicate media analysis".into())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Candidate {
     source_in: f64,
+    start: f64,
+    end: f64,
     score: f64,
     sharpness: f64,
     exposure: f64,
     motion: f64,
+    scene_strength: f64,
+    uniqueness: f64,
     hash: u64,
     thumbnail_path: String,
 }
@@ -94,6 +132,23 @@ fn frame_difference(left: u64, right: u64) -> f64 {
     (left ^ right).count_ones() as f64 / 64.0
 }
 
+fn adaptive_sample_plan(duration: f64) -> (usize, f64) {
+    let base: f64 = if duration <= 30.0 {
+        0.5
+    } else if duration <= 180.0 {
+        1.0
+    } else if duration <= 600.0 {
+        2.0
+    } else {
+        4.0
+    };
+    let interval = base.max(duration / 120.0).max(0.5);
+    (
+        ((duration / interval).ceil() as usize).clamp(1, 119),
+        interval,
+    )
+}
+
 fn render_samples(
     ffmpeg: &Path,
     source: &Path,
@@ -132,10 +187,9 @@ fn render_samples(
         return Ok(vec![(output, 0.0)]);
     }
 
-    let count = if duration > 120.0 { 8 } else { 6 };
-    let interval = (duration / count as f64).max(0.5);
-    let pattern = cache_dir.join(format!("{key}-video-%02d.jpg"));
-    let first = cache_dir.join(format!("{key}-video-01.jpg"));
+    let (count, interval) = adaptive_sample_plan(duration);
+    let pattern = cache_dir.join(format!("{key}-video-%03d.jpg"));
+    let first = cache_dir.join(format!("{key}-video-001.jpg"));
     if !first.is_file() {
         let run = |device: Option<&AnalysisDevice>| -> Result<std::process::ExitStatus, String> {
             let mut command = std_command(ffmpeg);
@@ -161,7 +215,7 @@ fn render_samples(
         let mut status = run(analysis_device)?;
         if !status.success() && analysis_device.is_some() {
             for index in 1..=count {
-                let _ = std::fs::remove_file(cache_dir.join(format!("{key}-video-{index:02}.jpg")));
+                let _ = std::fs::remove_file(cache_dir.join(format!("{key}-video-{index:03}.jpg")));
             }
             status = run(None)?;
         }
@@ -172,13 +226,116 @@ fn render_samples(
             ));
         }
     }
-    Ok((1..=count)
+    let mut rendered: Vec<(PathBuf, f64)> = (1..=count)
         .filter_map(|index| {
-            let path = cache_dir.join(format!("{key}-video-{index:02}.jpg"));
+            let path = cache_dir.join(format!("{key}-video-{index:03}.jpg"));
             path.is_file()
                 .then_some((path, ((index - 1) as f64 * interval).min(duration.max(0.0))))
         })
-        .collect())
+        .collect();
+    let ending_time = (duration - 0.08).max(0.0);
+    if rendered
+        .last()
+        .is_none_or(|(_, time)| ending_time - *time > interval * 0.4)
+    {
+        let ending = cache_dir.join(format!("{key}-video-end.jpg"));
+        if render_refined_frame(ffmpeg, source, &ending, ending_time).is_ok() {
+            rendered.push((ending, ending_time));
+        }
+    }
+    Ok(rendered)
+}
+
+fn render_refined_frame(
+    ffmpeg: &Path,
+    source: &Path,
+    output: &Path,
+    time: f64,
+) -> Result<(), String> {
+    if output.is_file() {
+        return Ok(());
+    }
+    let status = std_command(ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-ss",
+            &format!("{time:.3}"),
+            "-i",
+        ])
+        .arg(source)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=320:320:force_original_aspect_ratio=decrease",
+            "-q:v",
+            "4",
+        ])
+        .arg(output)
+        .status()
+        .map_err(|error| format!("Unable to refine {}: {error}", source.display()))?;
+    status
+        .success()
+        .then_some(())
+        .ok_or_else(|| format!("Unable to refine {}", source.display()))
+}
+
+fn candidate_from_image(
+    path: &Path,
+    _time: f64,
+    start: f64,
+    end: f64,
+    previous_hash: Option<u64>,
+) -> Result<Candidate, String> {
+    let image =
+        image::open(path).map_err(|error| format!("Unable to inspect thumbnail: {error}"))?;
+    let (sharpness, exposure, hash) = image_metrics(&image);
+    let motion = previous_hash
+        .map(|previous| frame_difference(previous, hash))
+        .unwrap_or(0.22);
+    Ok(Candidate {
+        source_in: start,
+        start,
+        end,
+        score: 0.0,
+        sharpness,
+        exposure,
+        motion,
+        scene_strength: motion,
+        uniqueness: 1.0,
+        hash,
+        thumbnail_path: path.to_string_lossy().into_owned(),
+    })
+}
+
+fn score_candidates(candidates: &mut [Candidate], kind: &str) {
+    let hashes: Vec<u64> = candidates.iter().map(|candidate| candidate.hash).collect();
+    for (index, candidate) in candidates.iter_mut().enumerate() {
+        candidate.uniqueness = hashes
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != index)
+            .map(|(_, hash)| frame_difference(candidate.hash, *hash))
+            .fold(1.0_f64, f64::min)
+            .clamp(0.0, 1.0);
+        let black_penalty = if candidate.exposure < 0.12 { 0.12 } else { 1.0 };
+        let frozen_penalty = if kind == "video" && candidate.motion < 0.018 {
+            0.55
+        } else {
+            1.0
+        };
+        candidate.score = ((candidate.sharpness * 0.35
+            + candidate.exposure * 0.24
+            + candidate.motion * 0.16
+            + candidate.scene_strength * 0.12
+            + candidate.uniqueness * 0.13)
+            * black_penalty
+            * frozen_penalty)
+            .clamp(0.0, 1.0);
+    }
 }
 
 fn analyze_media(
@@ -191,6 +348,21 @@ fn analyze_media(
     let key = signature(source)?;
     let record_path = cache_dir.join(format!("{key}.json"));
     if let Ok(text) = std::fs::read_to_string(&record_path)
+        && let Ok(record) = serde_json::from_str::<CachedMedia>(&text)
+        && record.version == ANALYSIS_VERSION
+        && record.signature == key
+        && record
+            .candidates
+            .iter()
+            .all(|candidate| Path::new(&candidate.thumbnail_path).is_file())
+    {
+        return Ok((record, true));
+    }
+    // An existing record that failed the schema/signature/thumbnail checks must not wake waiters.
+    let _ = std::fs::remove_file(&record_path);
+    let flight = acquire_analysis_flight(&key, &record_path)?;
+    if flight.is_none()
+        && let Ok(text) = std::fs::read_to_string(&record_path)
         && let Ok(record) = serde_json::from_str::<CachedMedia>(&text)
         && record.version == ANALYSIS_VERSION
         && record.signature == key
@@ -216,31 +388,52 @@ fn analyze_media(
     let mut candidates = Vec::new();
     let mut previous_hash = None;
     for (thumbnail, source_in) in samples {
-        let image = image::open(&thumbnail)
-            .map_err(|error| format!("Unable to inspect thumbnail: {error}"))?;
-        let (sharpness, exposure, hash) = image_metrics(&image);
-        let motion = previous_hash
-            .map(|previous| frame_difference(previous, hash))
-            .unwrap_or(0.22);
-        previous_hash = Some(hash);
-        let black_penalty = if exposure < 0.12 { 0.35 } else { 1.0 };
-        let frozen_penalty = if kind == "video" && motion < 0.025 {
-            0.55
+        let interval = if kind == "video" {
+            adaptive_sample_plan(duration).1
         } else {
-            1.0
+            3.0
         };
-        let score =
-            ((sharpness * 0.48 + exposure * 0.32 + motion * 0.20) * black_penalty * frozen_penalty)
-                .clamp(0.0, 1.0);
-        candidates.push(Candidate {
+        let start = (source_in - interval * 0.25).max(0.0);
+        let end = if kind == "video" {
+            (source_in + interval * 0.75).min(duration)
+        } else {
+            3.0
+        };
+        let candidate = candidate_from_image(
+            &thumbnail,
             source_in,
-            score,
-            sharpness,
-            exposure,
-            motion,
-            hash,
-            thumbnail_path: thumbnail.to_string_lossy().into_owned(),
-        });
+            start,
+            end.max(start + 0.3),
+            previous_hash,
+        )?;
+        previous_hash = Some(candidate.hash);
+        candidates.push(candidate);
+    }
+    score_candidates(&mut candidates, &kind);
+    if kind == "video" {
+        let interval = adaptive_sample_plan(duration).1;
+        let mut promising = candidates.clone();
+        promising.sort_by(|a, b| b.score.total_cmp(&a.score));
+        promising.truncate(12.min(promising.len()));
+        for (index, seed) in promising.into_iter().enumerate() {
+            let time = ((seed.start + seed.end) / 2.0
+                + interval * if index % 2 == 0 { -0.22 } else { 0.22 })
+            .clamp(0.0, (duration - 0.05).max(0.0));
+            let output = cache_dir.join(format!("{key}-refine-{index:02}.jpg"));
+            if render_refined_frame(ffmpeg, source, &output, time).is_ok() {
+                let span = (interval * 0.65).clamp(0.6, 5.0);
+                if let Ok(candidate) = candidate_from_image(
+                    &output,
+                    time,
+                    (time - span / 2.0).max(0.0),
+                    (time + span / 2.0).min(duration),
+                    None,
+                ) {
+                    candidates.push(candidate);
+                }
+            }
+        }
+        score_candidates(&mut candidates, &kind);
     }
     candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
     let record = CachedMedia {
@@ -265,7 +458,7 @@ fn analyze_music_track(
 ) -> Result<MusicAnalysis, String> {
     std::fs::create_dir_all(cache_dir)
         .map_err(|error| format!("Unable to create montage cache: {error}"))?;
-    let key = cache::file_signature(path, "smart-music-v2")?;
+    let key = cache::file_signature(path, "smart-music-v3")?;
     let record_path = cache_dir.join(format!("{key}-music.json"));
     if let Ok(bytes) = std::fs::read(&record_path)
         && let Ok(cached) = serde_json::from_slice::<MusicAnalysis>(&bytes)
@@ -340,32 +533,123 @@ fn analyze_music_track(
     let mut bpm = intervals
         .get(intervals.len() / 2)
         .map(|interval| 60.0 / interval)
-        .unwrap_or(120.0);
-    while bpm < 70.0 {
+        .unwrap_or(0.0);
+    while bpm > 0.0 && bpm < 70.0 {
         bpm *= 2.0;
     }
     while bpm > 170.0 {
         bpm /= 2.0;
     }
-    let beat_interval = 60.0 / bpm.max(1.0);
+    let beat_interval = if bpm > 0.0 { 60.0 / bpm } else { 0.0 };
     let anchor = onsets.first().copied().unwrap_or(0.0);
-    let mut beats = Vec::new();
-    let mut time = anchor;
-    while time <= duration {
-        beats.push(time);
-        time += beat_interval;
+    let mut beats = if bpm > 0.0 {
+        Vec::new()
+    } else {
+        onsets.clone()
+    };
+    if bpm > 0.0 {
+        let mut time = anchor;
+        while time <= duration {
+            let snapped = onsets
+                .iter()
+                .copied()
+                .filter(|onset| (*onset - time).abs() <= beat_interval * 0.28)
+                .min_by(|a, b| (*a - time).abs().total_cmp(&(*b - time).abs()))
+                .unwrap_or(time);
+            if beats
+                .last()
+                .is_none_or(|last: &f64| snapped - *last > beat_interval * 0.45)
+            {
+                beats.push(snapped);
+            }
+            time += beat_interval;
+        }
     }
-    let strong_beats = beats
+    let strong_beats: Vec<f64> = beats
         .iter()
         .enumerate()
-        .filter_map(|(index, time)| (index % 4 == 0).then_some(*time))
+        .filter_map(|(index, time)| {
+            let local = energy
+                .iter()
+                .min_by(|a, b| (a.time - *time).abs().total_cmp(&(b.time - *time).abs()))
+                .map(|point| point.value)
+                .unwrap_or(0.0);
+            (index % 4 == 0 || local > 0.78).then_some(*time)
+        })
         .collect();
+    let mut energy_changes = Vec::new();
+    for index in 5..energy.len() {
+        let change = energy[index].value - energy[index - 5].value;
+        if change.abs() > 0.24
+            && energy_changes
+                .last()
+                .is_none_or(|last: &f64| energy[index].time - *last > 1.5)
+        {
+            energy_changes.push(energy[index].time);
+        }
+    }
+    let regions = |high: bool| {
+        let mut result = Vec::new();
+        let mut start: Option<f64> = None;
+        for point in &energy {
+            let inside = if high {
+                point.value >= 0.68
+            } else {
+                point.value <= 0.22
+            };
+            if inside && start.is_none() {
+                start = Some(point.time);
+            }
+            if !inside
+                && let Some(value) = start.take()
+                && point.time - value >= 0.5
+            {
+                result.push(TimeRange {
+                    start: value,
+                    end: point.time,
+                });
+            }
+        }
+        if let Some(value) = start {
+            result.push(TimeRange {
+                start: value,
+                end: duration,
+            });
+        }
+        result
+    };
+    let mut sections = vec![0.0];
+    sections.extend(
+        energy_changes
+            .iter()
+            .copied()
+            .filter(|time| *time > 2.0 && *time < duration - 2.0),
+    );
+    for beat in strong_beats.iter().copied().step_by(4) {
+        if sections.iter().all(|value| (value - beat).abs() > 2.0) {
+            sections.push(beat);
+        }
+    }
+    sections.sort_by(f64::total_cmp);
+    let ending_start = strong_beats
+        .iter()
+        .copied()
+        .rev()
+        .find(|time| *time <= duration - 1.0)
+        .unwrap_or((duration - 3.0).max(0.0));
+    let quiet_sections = regions(false);
+    let high_energy_regions = regions(true);
     let analysis = MusicAnalysis {
         duration,
         bpm,
         beats,
         strong_beats,
         energy,
+        quiet_sections,
+        high_energy_regions,
+        energy_changes,
+        sections,
+        ending_start,
     };
     let _ = std::fs::write(
         record_path,
@@ -381,31 +665,30 @@ fn analyze_music(
     cache_dir: &Path,
 ) -> Result<MusicAnalysis, String> {
     if paths.is_empty() {
-        return Ok(MusicAnalysis {
-            duration: 30.0,
-            bpm: 120.0,
-            beats: (0..60).map(|index| index as f64 * 0.5).collect(),
-            strong_beats: (0..15).map(|index| index as f64 * 2.0).collect(),
-            energy: (0..300)
-                .map(|index| EnergyPoint {
-                    time: index as f64 / 10.0,
-                    value: 0.5,
-                })
-                .collect(),
-        });
+        return Err(
+            "Auto Edit needs a real local music file before it can build a beat-synced draft"
+                .into(),
+        );
     }
     let mut result = MusicAnalysis {
         duration: 0.0,
-        bpm: 120.0,
+        bpm: 0.0,
         beats: Vec::new(),
         strong_beats: Vec::new(),
         energy: Vec::new(),
+        quiet_sections: Vec::new(),
+        high_energy_regions: Vec::new(),
+        energy_changes: Vec::new(),
+        sections: Vec::new(),
+        ending_start: 0.0,
     };
     let mut bpms = Vec::new();
     for path in paths {
         let track = analyze_music_track(ffmpeg, ffprobe, Path::new(path), cache_dir)?;
         let offset = result.duration;
-        bpms.push(track.bpm);
+        if track.bpm > 0.0 {
+            bpms.push(track.bpm);
+        }
         result
             .beats
             .extend(track.beats.into_iter().map(|time| time + offset));
@@ -418,9 +701,37 @@ fn analyze_music(
                 point.time += offset;
                 point
             }));
+        result
+            .quiet_sections
+            .extend(track.quiet_sections.into_iter().map(|range| TimeRange {
+                start: range.start + offset,
+                end: range.end + offset,
+            }));
+        result
+            .high_energy_regions
+            .extend(
+                track
+                    .high_energy_regions
+                    .into_iter()
+                    .map(|range| TimeRange {
+                        start: range.start + offset,
+                        end: range.end + offset,
+                    }),
+            );
+        result
+            .energy_changes
+            .extend(track.energy_changes.into_iter().map(|time| time + offset));
+        result
+            .sections
+            .extend(track.sections.into_iter().map(|time| time + offset));
+        result.ending_start = track.ending_start + offset;
         result.duration += track.duration;
     }
-    result.bpm = bpms.iter().sum::<f64>() / bpms.len().max(1) as f64;
+    result.bpm = if bpms.is_empty() {
+        0.0
+    } else {
+        bpms.iter().sum::<f64>() / bpms.len() as f64
+    };
     Ok(result)
 }
 
@@ -435,10 +746,19 @@ fn energy_at(music: &MusicAnalysis, time: f64) -> f64 {
 
 fn next_beat(music: &MusicAnalysis, start: f64, min: f64, max: f64) -> Option<f64> {
     music
-        .beats
+        .strong_beats
         .iter()
+        .chain(music.sections.iter())
         .copied()
-        .find(|beat| *beat >= start + min && *beat <= start + max)
+        .filter(|beat| *beat >= start + min && *beat <= start + max)
+        .min_by(f64::total_cmp)
+        .or_else(|| {
+            music
+                .beats
+                .iter()
+                .copied()
+                .find(|beat| *beat >= start + min && *beat <= start + max)
+        })
 }
 
 fn build_timeline(
@@ -460,7 +780,7 @@ fn build_timeline(
         for candidate in item
             .candidates
             .iter()
-            .take(if item.kind == "video" { 4 } else { 1 })
+            .take(if item.kind == "video" { 10 } else { 1 })
         {
             if candidate.score < 0.10 {
                 continue;
@@ -500,15 +820,21 @@ fn build_timeline(
     let mut timeline = Vec::new();
     let mut cursor = 0.0;
     let mut previous_kind = String::new();
+    let mut previous_source = String::new();
     for order in 0..estimated_slots.saturating_mul(2) {
         if cursor >= target - 0.05 {
             break;
         }
         if let Some(mut clip) = locked_by_order.get(&order).cloned() {
             clip.order = timeline.len();
-            clip.duration = clip.duration.min(target - cursor).max(0.3);
+            clip.duration = clip.duration.max(0.3);
+            clip.timeline_start = cursor;
+            clip.timeline_duration = clip.duration;
+            clip.source_start = clip.source_in;
+            clip.source_media_duration = clip.source_duration;
             cursor += clip.duration;
             previous_kind = clip.kind.clone();
+            previous_source = clip.source.clone();
             used.insert((clip.source.clone(), (clip.source_in * 10.0) as i64));
             timeline.push(clip);
             continue;
@@ -523,7 +849,14 @@ fn build_timeline(
             .iter()
             .find(|(source, item, candidate, _)| {
                 item.kind == desired_kind
+                    && *source != previous_source
                     && !used.contains(&(source.clone(), (candidate.source_in * 10.0) as i64))
+            })
+            .or_else(|| {
+                pool.iter().find(|(source, _, candidate, _)| {
+                    *source != previous_source
+                        && !used.contains(&(source.clone(), (candidate.source_in * 10.0) as i64))
+                })
             })
             .or_else(|| {
                 pool.iter().find(|(source, _, candidate, _)| {
@@ -533,36 +866,28 @@ fn build_timeline(
         let Some((source, item, candidate, suggestions)) = selected else {
             break;
         };
+        let rising = energy_at(music, (cursor + 1.0).min(music.duration))
+            - energy_at(music, (cursor - 1.0).max(0.0));
+        let ending = cursor >= music.ending_start.min(target - 0.5);
         let rhythm = match style {
             "energetic" => base_duration * (1.05 - energy * 0.28),
             "cinematic" => base_duration * (0.90 + (1.0 - energy) * 0.30),
             "memories" => base_duration * (0.90 + (1.0 - energy) * 0.24),
             _ => base_duration * (1.20 - energy * 0.45),
         }
+        .mul_add(if rising > 0.12 { 0.82 } else { 1.0 }, 0.0)
         .clamp(1.1, 6.0);
+        let rhythm = if ending { rhythm.max(2.4) } else { rhythm };
         let mut duration = next_beat(music, cursor, rhythm * 0.70, rhythm * 1.35)
             .map(|beat| beat - cursor)
             .unwrap_or(rhythm)
             .min(target - cursor)
             .max(0.3);
         if item.kind == "video" {
-            duration = duration.min((item.duration - candidate.source_in).max(0.4));
+            duration = duration.min((candidate.end - candidate.start).max(0.4));
         }
-        let transition = match style {
-            "energetic" => "cut",
-            "cinematic" => {
-                if timeline.len() % 4 == 0 {
-                    "dissolve"
-                } else {
-                    "fade"
-                }
-            }
-            "memories" => "crossfade",
-            _ if energy > 0.68 => "cut",
-            _ if timeline.len() % 5 == 4 => "dissolve",
-            _ => "crossfade",
-        }
-        .to_string();
+        // v1.5 exposes only transitions whose interactive preview and FFmpeg output are equivalent.
+        let transition = "cut".to_string();
         let reason = if item.kind == "video" {
             if candidate.motion > 0.24 {
                 "movement + clarity"
@@ -588,6 +913,10 @@ fn build_timeline(
             source_in: candidate.source_in,
             source_out: candidate.source_in + duration,
             source_duration: item.duration,
+            timeline_start: cursor,
+            timeline_duration: duration,
+            source_start: candidate.source_in,
+            source_media_duration: item.duration,
             speed: 1.0,
             volume: 0.0,
             audio_fade_in: 0.0,
@@ -603,10 +932,14 @@ fn build_timeline(
             score: candidate.score,
             thumbnail_path: Some(candidate.thumbnail_path.clone()),
             suggested_ins: suggestions.clone(),
-            reason: reason.into(),
+            reason: format!(
+                "{reason} · range {:.1}–{:.1}s",
+                candidate.start, candidate.end
+            ),
         });
         used.insert((source.clone(), (candidate.source_in * 10.0) as i64));
         previous_kind = item.kind.clone();
+        previous_source = source.clone();
         cursor += duration;
     }
     timeline
@@ -655,15 +988,12 @@ pub async fn analyze_smart_montage(
         if request.media.is_empty() {
             return Err("Smart Montage needs photos or videos".into());
         }
-        let music = analyze_music(&ffmpeg, &ffprobe, &request.music, &cache_dir)?;
-        let target = if request.target_duration <= 0.0 {
-            music.duration
-        } else if request.music.is_empty() {
-            request.target_duration
-        } else {
-            request.target_duration.min(music.duration)
+        if request.music.is_empty() {
+            return Err("Auto Edit needs a real local music file".into());
         }
-        .max(1.0);
+        if request.music.iter().any(|path| !Path::new(path).is_file()) {
+            return Err("The selected Auto Edit music file is missing".into());
+        }
         let analysis_devices = if request.hardware_acceleration == "auto" {
             hardware::analysis_devices(&ffmpeg)
         } else {
@@ -739,6 +1069,13 @@ pub async fn analyze_smart_montage(
         if analyzed.is_empty() {
             return Err("Bundled FFmpeg could not decode the selected media".into());
         }
+        let music = analyze_music(&ffmpeg, &ffprobe, &request.music, &cache_dir)?;
+        let target = if request.target_duration <= 0.0 {
+            music.duration
+        } else {
+            request.target_duration.min(music.duration)
+        }
+        .max(1.0);
         let timeline = build_timeline(
             &analyzed,
             &music,
@@ -780,6 +1117,25 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_sampling_covers_long_sources_without_unbounded_decodes() {
+        let (short_count, short_interval) = adaptive_sample_plan(12.0);
+        let (long_count, long_interval) = adaptive_sample_plan(3_600.0);
+        assert!(short_count >= 20 && short_interval <= 1.0);
+        assert!(long_count <= 120 && long_interval >= 4.0);
+    }
+
+    #[test]
+    fn auto_edit_never_synthesizes_fake_music() {
+        let result = analyze_music(
+            Path::new("ffmpeg"),
+            Path::new("ffprobe"),
+            &[],
+            Path::new("cache"),
+        );
+        assert!(result.unwrap_err().contains("real local music"));
+    }
+
+    #[test]
     fn locked_clips_keep_their_slot() {
         let locked = MontageClip {
             id: "locked".into(),
@@ -790,6 +1146,10 @@ mod tests {
             source_in: 0.0,
             source_out: 2.0,
             source_duration: 0.0,
+            timeline_start: 0.0,
+            timeline_duration: 2.0,
+            source_start: 0.0,
+            source_media_duration: 0.0,
             speed: 1.0,
             volume: 0.0,
             audio_fade_in: 0.0,
@@ -816,6 +1176,11 @@ mod tests {
                 time: 0.0,
                 value: 0.5,
             }],
+            quiet_sections: vec![],
+            high_energy_regions: vec![],
+            energy_changes: vec![],
+            sections: vec![0.0],
+            ending_start: 7.0,
         };
         let timeline = build_timeline(&[], &music, 2.0, "auto", &[locked]);
         assert_eq!(timeline[0].id, "locked");
@@ -924,6 +1289,56 @@ mod tests {
         );
         assert!(!timeline.is_empty());
         assert!(timeline.iter().any(|clip| clip.kind == "video"));
-        assert!(music.bpm >= 70.0 && music.bpm <= 170.0);
+        assert!(music.bpm == 0.0 || (music.bpm >= 70.0 && music.bpm <= 170.0));
+    }
+
+    #[test]
+    fn real_long_portrait_source_is_scanned_to_the_end_and_corruption_is_safe() {
+        let ffmpeg =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/tools/ffmpeg/ffmpeg.exe");
+        let ffprobe =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/tools/ffmpeg/ffprobe.exe");
+        if !ffmpeg.is_file() || !ffprobe.is_file() {
+            return;
+        }
+        let temp = tempdir().unwrap();
+        let portrait = temp.path().join("portrait-long.mp4");
+        assert!(
+            std_command(&ffmpeg)
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=180x320:r=2:d=65",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-pix_fmt",
+                    "yuv420p"
+                ])
+                .arg(&portrait)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (record, _) = analyze_media(&ffmpeg, &ffprobe, &portrait, temp.path(), None).unwrap();
+        assert!(record.candidates.len() > 20);
+        assert!(
+            record
+                .candidates
+                .iter()
+                .map(|candidate| candidate.end)
+                .fold(0.0_f64, f64::max)
+                > 60.0
+        );
+
+        let corrupt = temp.path().join("corrupt.mp4");
+        std::fs::write(&corrupt, b"not media").unwrap();
+        assert!(analyze_media(&ffmpeg, &ffprobe, &corrupt, temp.path(), None).is_err());
     }
 }

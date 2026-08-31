@@ -8,6 +8,7 @@ import { fileName, formatTime } from "../utils/format";
 import { localized, t, toolDescription, toolTitle } from "../i18n";
 import { explainContext } from "../data/pixieHelp";
 import { PixieHelpButton } from "./PixieHelpButton";
+import { normalizeVisualClip, reflowVisualTrack, transitionOverlap } from "../editing/composition";
 
 export type SmartMontageProps = {
   tool: ToolDefinition;
@@ -24,31 +25,14 @@ const imagePattern = /[.](jpe?g|png|webp|avif|heic|heif|hif|tiff?|bmp|gif)$/i;
 const mediaPattern = /[.](mp4|mov|mkv|avi|webm|m4v|mpg|mpeg|mts|m2ts|ts|vob|mxf|wmv|flv|3gp|h264|264|h265|265|hevc|jpe?g|png|webp|avif|heic|heif|hif|tiff?|bmp|gif)$/i;
 
 function normalizeClip(clip: MontageClip): MontageClip {
-  return {
-    ...clip,
-    sourceDuration: clip.sourceDuration || Math.max(clip.sourceOut, clip.duration),
-    speed: clip.speed || 1,
-    volume: clip.volume || 0,
-    motion: clip.motion || "auto",
-    transitionDuration: clip.transitionDuration || 0,
-  };
+  return normalizeVisualClip(clip);
 }
 function withOrder(clips: MontageClip[]) {
-  return clips.map((clip, order) => ({ ...normalizeClip(clip), order }));
+  return reflowVisualTrack(clips);
 }
 function clipPreview(clip: MontageClip) {
   return convertFileSrc(clip.thumbnailPath || clip.source);
 }
-function transitionOverlap(clip: MontageClip) {
-  const automatic = clip.transition === "cut" ? 0.04
-    : clip.transition === "slide" ? Math.min(0.35, clip.duration / 3)
-      : clip.transition === "dissolve" ? Math.min(0.45, clip.duration / 3)
-        : Math.min(0.4, clip.duration / 3);
-  return clip.transitionDuration > 0
-    ? Math.min(Math.max(0.04, clip.transitionDuration), clip.duration / 3)
-    : automatic;
-}
-
 export function SmartMontageWorkspace({ tool, files, onFiles, settings, enqueue, onBack }: SmartMontageProps) {
   const l = (zh: string, en: string, ja: string) => localized(settings.language, zh, en, ja);
   const [music, setMusic] = useState<string[]>([]);
@@ -110,6 +94,7 @@ export function SmartMontageWorkspace({ tool, files, onFiles, settings, enqueue,
         id: `manual-${Date.now()}-${offset}`,
         source, kind, order: timeline.length + offset, duration,
         sourceIn: 0, sourceOut: duration, sourceDuration,
+        timelineStart: 0, timelineDuration: duration, sourceStart: 0, sourceMediaDuration: sourceDuration,
         speed: 1, volume: 0, motion: "auto", transition: "crossfade",
         transitionDuration: 0, locked: false, score: 1,
         suggestedIns: [], reason: "manual addition",
@@ -122,14 +107,22 @@ export function SmartMontageWorkspace({ tool, files, onFiles, settings, enqueue,
     setPlaying(false);
   };
   const updateClip = (index: number, patch: Partial<MontageClip>) => {
-    setTimeline((current) => current.map((clip, position) => position === index ? normalizeClip({ ...clip, ...patch }) : clip));
+    setTimeline((current) => withOrder(current.map((clip, position) => {
+      if (position !== index) return clip;
+      const sourceStart = patch.sourceStart ?? patch.sourceIn ?? clip.sourceStart;
+      const timelineDuration = patch.timelineDuration ?? patch.duration ?? clip.timelineDuration;
+      const sourceMediaDuration = patch.sourceMediaDuration ?? patch.sourceDuration ?? clip.sourceMediaDuration;
+      return normalizeClip({ ...clip, ...patch, sourceStart, timelineDuration, sourceMediaDuration,
+        duration: timelineDuration, sourceIn: sourceStart, sourceDuration: sourceMediaDuration,
+        sourceOut: patch.sourceOut ?? sourceStart + timelineDuration * (patch.speed ?? clip.speed) });
+    })));
   };
   const autoEdit = async (remix = false) => {
     setPlaying(false);
     setBusy(true);
     setError("");
-    window.dispatchEvent(new CustomEvent("pixie-state", { detail: "music-analysis" }));
-    const notice = window.setTimeout(() => window.dispatchEvent(new CustomEvent("pixie-state", { detail: "media-analysis" })), 900);
+    window.dispatchEvent(new CustomEvent("pixie-state", { detail: "media-analysis" }));
+    const notice = window.setTimeout(() => window.dispatchEvent(new CustomEvent("pixie-state", { detail: "music-analysis" })), 900);
     try {
       const result = await analyzeSmartMontage({
         media, music, targetDuration: targetSeconds, style,
@@ -247,21 +240,26 @@ export function SmartMontageWorkspace({ tool, files, onFiles, settings, enqueue,
     const video = videoRef.current;
     if (video) {
       video.playbackRate = activeSegment.clip.speed;
-      video.volume = Math.min(1, activeSegment.clip.volume);
-      video.currentTime = activeSegment.clip.sourceIn + (playhead - activeSegment.start) * activeSegment.clip.speed;
+      const local = Math.max(0, playhead - activeSegment.start);
+      const fadeIn = activeSegment.clip.audioFadeIn ? Math.min(1, local / activeSegment.clip.audioFadeIn) : 1;
+      const fadeOut = activeSegment.clip.audioFadeOut ? Math.min(1, (activeSegment.clip.duration - local) / activeSegment.clip.audioFadeOut) : 1;
+      video.volume = Math.max(0, Math.min(1, activeSegment.clip.volume * Math.min(fadeIn, fadeOut)));
+      const expected = activeSegment.clip.sourceIn + local * activeSegment.clip.speed;
+      if (!playing || Math.abs(video.currentTime - expected) > .35) video.currentTime = expected;
       if (playing) void video.play().catch(() => setVideoFailed(true));
     }
-  }, [activeSegment?.clip.id, playing]);
+  }, [activeSegment?.clip.id, activeSegment?.clip.speed, activeSegment?.clip.volume, activeSegment?.clip.audioFadeIn, activeSegment?.clip.audioFadeOut, playhead, playing]);
   useEffect(() => {
     const audio = musicRef.current;
     if (!audio) return;
+    audio.volume = activeSegment?.clip.volume && activeSegment.clip.volume > .001 ? .22 : .72;
     if (playing) {
       if (Number.isFinite(audio.duration) && Math.abs(audio.currentTime - playhead) > 0.35) {
         audio.currentTime = Math.min(playhead, Math.max(0, audio.duration - 0.05));
       }
       void audio.play().catch(() => undefined);
     } else audio.pause();
-  }, [playing]);
+  }, [playing, playhead, activeSegment?.clip.id, activeSegment?.clip.volume]);
   useEffect(() => {
     if (!selectedId || !timeline.some((clip) => clip.id === selectedId)) setSelectedId(timeline[0]?.id || "");
   }, [timeline, selectedId]);

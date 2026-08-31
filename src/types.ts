@@ -289,6 +289,11 @@ export interface MontageClip {
   sourceIn: number;
   sourceOut: number;
   sourceDuration: number;
+  /** Canonical v2 timeline position. Legacy duration/sourceIn/sourceOut remain serialized for engine compatibility. */
+  timelineStart: number;
+  timelineDuration: number;
+  sourceStart: number;
+  sourceMediaDuration: number;
   speed: number;
   volume: number;
   audioFadeIn?: number;
@@ -305,6 +310,18 @@ export interface MontageClip {
   thumbnailPath?: string;
   suggestedIns: number[];
   reason: string;
+}
+
+export interface MusicClip {
+  id: string;
+  source: string;
+  timelineStart: number;
+  timelineDuration: number;
+  sourceStart: number;
+  sourceDuration: number;
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
 }
 
 export interface EditTextClip {
@@ -331,7 +348,7 @@ export interface EditTextClip {
 
 export interface EditProject {
   format: "pixel-media-toolbox-edit-project";
-  version: 1;
+  version: 2;
   name: string;
   createdAt: string;
   updatedAt: string;
@@ -343,11 +360,7 @@ export interface EditProject {
   mediaBin: string[];
   visualTrack: MontageClip[];
   textTrack: EditTextClip[];
-  musicTrack: string[];
-  musicVolume: number;
-  musicTrimStart: number;
-  musicFadeIn: number;
-  musicFadeOut: number;
+  musicTrack: MusicClip[];
   autoDucking: boolean;
   safeArea: boolean;
   style: string;
@@ -376,6 +389,11 @@ export interface MusicAnalysis {
   beats: number[];
   strongBeats: number[];
   energy: EnergyPoint[];
+  quietSections: Array<{ start: number; end: number }>;
+  highEnergyRegions: Array<{ start: number; end: number }>;
+  energyChanges: number[];
+  sections: number[];
+  endingStart: number;
 }
 export interface MontageAnalysisResult {
   music: MusicAnalysis;

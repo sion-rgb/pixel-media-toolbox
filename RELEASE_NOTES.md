@@ -1,6 +1,6 @@
 # Pixel Media Toolbox — Release Notes
 
-The current public release is **v1.4.4 — Internal Performance & Architecture Optimization**. See [RELEASE_NOTES_v1.4.4.md](RELEASE_NOTES_v1.4.4.md) for the practical optimization notes, final package details, checksum and known limitations.
+The current release is **v1.5.0 — Edit Studio Reliability & Smart Editing**. See [RELEASE_NOTES_v1.5.0.md](RELEASE_NOTES_v1.5.0.md) for the product changes, package details, verification scope and known limitations.
 
 ## Historical v1.3.0 notes
 

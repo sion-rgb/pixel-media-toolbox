@@ -1197,13 +1197,15 @@ fn prepare_smart_montage(
     let fit = opt_str(req, "fit", "blur");
     let transition_duration = |clip: &MontageClip| {
         let automatic = match clip.transition.as_str() {
-            "cut" => 0.04,
+            "cut" => 0.0,
             "slide" => 0.35_f64.min(clip.duration / 3.0),
             "dissolve" => 0.45_f64.min(clip.duration / 3.0),
             "fade" => 0.40_f64.min(clip.duration / 3.0),
             _ => 0.40_f64.min(clip.duration / 3.0),
         };
-        if clip.transition_duration > 0.0 {
+        if clip.transition == "cut" {
+            0.0
+        } else if clip.transition_duration > 0.0 {
             clip.transition_duration.clamp(0.04, clip.duration / 3.0)
         } else {
             automatic
@@ -1326,6 +1328,15 @@ fn prepare_smart_montage(
         filters.push_str(&format!("[v0]null[{visual_output}];"));
     } else {
         for (index, clip) in timeline.iter().enumerate().skip(1) {
+            if clip.transition == "cut" {
+                let label = format!("mx{index}");
+                filters.push_str(&format!(
+                    "[{previous}][v{index}]concat=n=2:v=1:a=0[{label}];"
+                ));
+                visible_duration += clip.duration.max(0.3);
+                previous = label;
+                continue;
+            }
             let transition = match clip.transition.as_str() {
                 "slide" => "slideleft",
                 "dissolve" => "dissolve",
@@ -2620,6 +2631,10 @@ mod tests {
                 source_in: 0.0,
                 source_out: 2.0,
                 source_duration: 0.0,
+                timeline_start: 0.0,
+                timeline_duration: 2.0,
+                source_start: 0.0,
+                source_media_duration: 0.0,
                 speed: 1.0,
                 volume: 0.0,
                 audio_fade_in: 0.0,
@@ -2646,6 +2661,10 @@ mod tests {
                 source_in: 0.25,
                 source_out: 2.75,
                 source_duration: 3.0,
+                timeline_start: 2.0,
+                timeline_duration: 5.0 / 3.0,
+                source_start: 0.25,
+                source_media_duration: 3.0,
                 speed: 1.5,
                 volume: 0.35,
                 audio_fade_in: 0.0,

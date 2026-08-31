@@ -1,4 +1,4 @@
-# Package Size Review — v1.4.4
+# Package Size Review — v1.5.0
 
 The complete offline tool runtime occupies about 612 MiB before ZIP compression. An exact SHA-256 scan found no duplicate files in the 609-file tool tree.
 
@@ -10,4 +10,4 @@ The complete offline tool runtime occupies about 612 MiB before ZIP compression.
 | ExifTool | 32.93 MiB | Existing metadata inspection and privacy tools |
 | qpdf + PDFium | 15.69 MiB | Existing PDF editing, rendering and validation |
 
-No runtime was removed merely to reduce the archive because that would remove an existing feature or require a separate download. v1.4.4 remains one Full Offline Portable ZIP with the complete runtime and no duplicate installer distributions.
+No runtime was removed merely to reduce the archive because that would remove an existing feature or require a separate download. v1.5.0 remains one Full Offline Portable ZIP with the complete runtime and no duplicate installer distributions.
